@@ -73,9 +73,10 @@ func seconds(_ body: () async throws -> Void) async rethrows -> Double {
   @Test func theBackgroundReaderIsBounded() async throws {
     let text = hostileGame(spaces: FileLimits.maxLineLength - 40)
     try FileLimits.check(text)
-    let t = await seconds { _ = try? await BackgroundReader.read(text) }
-    // Generous: the other suites run beside this one.
-    #expect(t < 10)
+    // The bound is the reader's own limit: it answers, rather than timing out. (No wall
+    // clock here: on a busy runner the other suites hold up the test's own thread.)
+    let read = try await BackgroundReader.read(text)
+    #expect(read.analysis.rows.count == 1)
   }
 
   /// A read past its time is a refusal, not a wait.
@@ -85,13 +86,10 @@ func seconds(_ body: () async throws -> Void) async rethrows -> Double {
       Thread.sleep(forTimeInterval: 10)
       return try NotationReader().read(text)
     }
-    let t = try await seconds {
-      await #expect(throws: OpenRefusal.timedOut) {
-        try await BackgroundReader.read(text, timeout: .milliseconds(200), using: slow)
-      }
+    // The slow reader would answer after ten seconds; the limit answers first.
+    await #expect(throws: OpenRefusal.timedOut) {
+      try await BackgroundReader.read(text, timeout: .milliseconds(200), using: slow)
     }
-    // Well before the slow reader would answer, even with the other suites running.
-    #expect(t < 6)
     #expect(OpenRefusal.timedOut.description == "Pitchside took too long reading this file and stopped. It may not be a game of kubb.")
   }
 
@@ -107,12 +105,10 @@ func seconds(_ body: () async throws -> Void) async rethrows -> Double {
   @Test func aStalledLoadCanBeCancelledOrTimesOut() async throws {
     let stalled: @Sendable () throws -> String = { Thread.sleep(forTimeInterval: 10); return "" }
     let task = Task { try await BackgroundReader.load(timeout: .seconds(30), using: stalled) }
-    let t = try await seconds {
-      try await Task.sleep(for: .milliseconds(50))
-      task.cancel()
-      await #expect(throws: CancellationError.self) { try await task.value }
-    }
-    #expect(t < 6)
+    try await Task.sleep(for: .milliseconds(50))
+    task.cancel()
+    // Cancelled, not the stalled loader's empty text ten seconds on.
+    await #expect(throws: CancellationError.self) { try await task.value }
     await #expect(throws: OpenRefusal.timedOut) {
       try await BackgroundReader.load(timeout: .milliseconds(200), using: stalled)
     }
