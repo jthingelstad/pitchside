@@ -521,7 +521,10 @@ function notation.render(game, meta)
 	meta = meta or {}
 	local prefix, header = notation.fileIds(game.teams)
 	local lines = {}
-	local function h(k, v) lines[#lines + 1] = fmt('[%s "%s"]', k, v) end
+	-- every value through cleanName (1.4.2): a header's value cannot close its quotes or
+	-- its brackets, or start a line, whatever a restored match's surface or mode says.
+	-- What the engine writes has none of those characters and is written as before
+	local function h(k, v) lines[#lines + 1] = fmt('[%s "%s"]', k, notation.cleanName(tostring(v))) end
 	h("Notation", "2")
 	h("Event", notation.cleanName(meta.event or notation.event))
 	h("Location", notation.cleanName(meta.location or notation.location))
@@ -555,6 +558,11 @@ function notation.render(game, meta)
 	h("First", teamLabel(game.first))
 	if game.winner then h("Win", teamLabel(game.winner)) end
 	h("Scored by", notation.scorer .. " " .. (meta.version or "0.0.0"))
+	-- how First was decided (1.4.0: the throw to go, core/togo; meta.firstBy, or the
+	-- game's): a writer's own key (notation-2.md: a key with a character other than a
+	-- letter or a space is the writer's for good), before Mode in code-point order
+	local firstBy = meta.firstBy or game.firstBy
+	if firstBy then h("Engine:first", firstBy) end
 	if meta.mode then h("Mode", meta.mode) end
 	-- the throw levels given (docs/PLAYERS.md decision 7; the computer's players
 	-- since 0.13.2, match.fileLevels): "kim pro, sam club"

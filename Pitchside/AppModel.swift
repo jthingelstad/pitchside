@@ -27,12 +27,21 @@ final class AppModel {
   /// The bundled reference games, read once. Never in the store: not in `games`, the
   /// roster or `totals()`.
   let references: [ReferenceEntry]
-  @ObservationIgnored private var reads: [UUID: (text: String, read: GameRead?)] = [:]
+  /// Each finished game as the reader read it, filled in off the main actor.
+  private(set) var reads: [UUID: GameRead] = [:]
+  /// Why a finished game's file was not read (too large, refused, or too slow before).
+  private(set) var readProblems: [UUID: String] = [:]
+  /// The file name being opened, while Open file reads it.
+  private(set) var opening: String?
+  /// The text each read is of, so a file is read again only when it changes.
+  @ObservationIgnored private var readTexts: [UUID: String] = [:]
+  @ObservationIgnored private let quarantine: ReadQuarantine
 
   /// `mirrored`: keep a copy of each finished game where Files shows it (the real store
   /// only, never the demo's invented games).
   init(store: GameStore, mirrored: Bool = false) {
     self.store = store
+    quarantine = ReadQuarantine(root: store.root)
     let info = Bundle.main.infoDictionary ?? [:]
     let app = info["CFBundleShortVersionString"] as? String ?? "0.1"
     let build = info["CFBundleVersion"] as? String
@@ -70,21 +79,72 @@ final class AppModel {
 
   func refresh() {
     let saved = store.games()
-    // JavaScriptCore runs when the files change, outside SwiftUI's lazy row layout.
+    // JavaScriptCore runs when the files change, off the main actor, outside SwiftUI's
+    // lazy row layout. A file over the size limits, or one that failed or was too slow
+    // before (the quarantine), is not read: it says why once, and stays as it is.
+    var due: [(id: UUID, text: String)] = []
     for game in saved where game.status == .finished {
-      guard let text = store.fileText(game.id), reads[game.id]?.text != text else { continue }
-      reads[game.id] = (text, try? reader?.read(text))
+      let text: String
+      do { text = try FileLimits.text(at: store.fileURL(game.id)) }
+      catch let refusal as OpenRefusal { unread(game.id, why: refusal.description); continue }
+      catch { continue }
+      guard readTexts[game.id] != text else { continue }
+      readTexts[game.id] = text
+      if let why = quarantine.refusal(game.id, text: text) { unread(game.id, why: why); continue }
+      due.append((game.id, text))
     }
     games = saved
     roster = store.roster().sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     syncFiles()
+    if !due.isEmpty { Task { await read(due) } }
+  }
+
+  private func unread(_ id: UUID, why: String) {
+    reads[id] = nil
+    readProblems[id] = why
+  }
+
+  /// Reads each file off the main actor, one after another, marking each in the
+  /// quarantine while it is read, so a read the app never finished is not tried again
+  /// on the next launch.
+  private func read(_ due: [(id: UUID, text: String)]) async {
+    for (id, text) in due {
+      quarantine.begin(id, text: text)
+      do {
+        let read = try await BackgroundReader.read(text)
+        quarantine.succeeded(id)
+        guard readTexts[id] == text else { continue }
+        reads[id] = read
+        readProblems[id] = nil
+      } catch {
+        let why = Self.words(error)
+        quarantine.failed(id, text: text, why: why)
+        if readTexts[id] == text { unread(id, why: why) }
+      }
+    }
+  }
+
+  /// Forgets a failed read of this game and reads its file again.
+  func readAgain(_ game: Game) {
+    quarantine.forget(game.id)
+    readTexts[game.id] = nil
+    readProblems[game.id] = nil
+    refresh()
+  }
+
+  static func words(_ error: any Error) -> String {
+    switch error {
+    case let refusal as OpenRefusal: refusal.description
+    case let refusal as NotationError: refusal.description
+    default: "Pitchside could not read this file."
+    }
   }
 
   /// Brings the copies in Files up to date, off the main thread. Called after every
   /// refresh, when the app comes back to the front and when the iCloud account changes.
   func syncFiles() {
     guard let mirror else { return }
-    mirror.update(GameMirror.Entry.finished(games) { [reads] in reads[$0]?.text })
+    mirror.update(GameMirror.Entry.finished(games) { [readTexts] in readTexts[$0] })
   }
 
   /// Every unfinished game, newest first.
@@ -109,6 +169,7 @@ final class AppModel {
   /// The game's notation: its file, or for a game on the pitch what its scorer has so far.
   func text(_ game: Game) -> String {
     if game.isReference, let entry = reference(game.id) { return entry.reference.text }
+    if readProblems[game.id] != nil { return (try? FileLimits.text(at: store.fileURL(game.id))) ?? "" }
     if let text = store.fileText(game.id) { return text }
     if game.status == .playing, let scorer = try? scorers.scorer(for: game, store: store) {
       return (try? scorer.notation()) ?? ""
@@ -119,38 +180,57 @@ final class AppModel {
   /// The game read by pk-kubb-score's reader (nil when it has no turns yet).
   func read(_ game: Game) -> GameRead? {
     if game.isReference { return reference(game.id)?.read }
-    return reads[game.id]?.read
+    return reads[game.id]
   }
+
+  /// Why this game's file was not read, if it was not.
+  func readProblem(_ game: Game) -> String? { game.isReference ? nil : readProblems[game.id] }
 
   /// Read the last saved throw, including a draft on the pitch, without opening a scorer.
   func playByPlay(_ game: Game, analysis cached: Analysis? = nil) throws -> GameReplay {
     let analysis: Analysis
     if let cached { analysis = cached }
     else if game.isReference, let entry = reference(game.id) { analysis = entry.read.analysis }
-    else if let reader, let text = store.fileText(game.id) { analysis = try reader.read(text).analysis }
+    else if let why = readProblems[game.id] { throw NotationError.notAGame(why) }
+    else if let reader, let text = try? FileLimits.text(at: store.fileURL(game.id)) {
+      // The background read when it is of this text; a draft on the pitch is read here.
+      if let read = reads[game.id], readTexts[game.id] == text { analysis = read.analysis }
+      else { analysis = try reader.read(text).analysis }
+    }
     else { throw NotationError.notAGame("The game file could not be read.") }
     let replay = game.isImported ? GameReplay(analysis) : try GameReplay(analysis, journal: store.log(game.id))
     guard !replay.steps.isEmpty else { throw NotationError.notAGame("There are no recorded plays yet.") }
     return replay
   }
 
-  /// Opens a game file from elsewhere. Throws a refusal the user can read.
-  func open(url: URL) throws -> Game {
-    let scoped = url.startAccessingSecurityScopedResource()
-    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-    let data = try Data(contentsOf: url)
-    guard let text = String(data: data, encoding: .utf8) else {
-      throw NotationError.notAGame("This file is not text Pitchside can read.")
-    }
-    guard let reader else { throw NotationError.reader("not loaded") }
-    let game = try store.open(fileText: text, named: url.lastPathComponent, reader: reader)
+  /// Opens a game file from elsewhere, off the main actor: the file within the size
+  /// limits, then the reader with a time limit (`FileLimits`). `opening` names the file
+  /// meanwhile. Cancelling the calling task stops the wait. Throws a refusal the user
+  /// can read (`words`), and keeps nothing unless the file reads.
+  func open(url: URL) async throws -> Game {
+    opening = url.lastPathComponent
+    defer { opening = nil }
+    let text = try await Task.detached(priority: .userInitiated) {
+      let scoped = url.startAccessingSecurityScopedResource()
+      defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+      return try FileLimits.text(at: url)
+    }.value
+    try Task.checkCancellation()
+    let read = try await BackgroundReader.read(text)
+    try Task.checkCancellation()
+    let game = try store.keep(fileText: text, named: url.lastPathComponent, read: read)
+    readTexts[game.id] = text
+    reads[game.id] = read
     refresh()
     return game
   }
 
   func delete(_ game: Game) {
     try? store.delete(game.id)
+    quarantine.forget(game.id)
     reads[game.id] = nil
+    readTexts[game.id] = nil
+    readProblems[game.id] = nil
     refresh()
   }
 

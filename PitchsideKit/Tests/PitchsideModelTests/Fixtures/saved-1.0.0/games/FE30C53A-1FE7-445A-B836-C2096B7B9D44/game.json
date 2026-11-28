@@ -1,0 +1,44 @@
+{
+  "capture" : {
+    "lay" : false,
+    "stance" : false,
+    "stand" : true,
+    "who" : false
+  },
+  "created" : "2026-11-24T10:30:00Z",
+  "id" : "FE30C53A-1FE7-445A-B836-C2096B7B9D44",
+  "options" : {
+    "first" : "A",
+    "opening" : "six",
+    "surface" : "sand",
+    "wind" : "off"
+  },
+  "origin" : {
+    "pitchside" : {
+
+    }
+  },
+  "playerKeys" : {
+
+  },
+  "status" : "finished",
+  "teams" : {
+    "A" : {
+      "name" : "North",
+      "players" : [
+        {
+          "name" : "Alex"
+        }
+      ]
+    },
+    "B" : {
+      "name" : "South",
+      "players" : [
+        {
+          "name" : "Robin"
+        }
+      ]
+    }
+  },
+  "updated" : "2026-11-28T23:17:50Z"
+}

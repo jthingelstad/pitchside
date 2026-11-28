@@ -1,0 +1,38 @@
+[Notation "2"]
+[Event "Fall Open, pool 2"]
+[Location "Riverside Park, Pitch 4"]
+[Start "2026-11-24 10:00"]
+[End "2026-11-24 10:42"]
+[Duration "42m"]
+[Surface "Grass"]
+[Rules "U.S. Championship 4.0, 2-4-6"]
+[Base kubbs "5"]
+[Batons "6"]
+[Opening "2-4-6"]
+[Team A "Ringers"]
+[Team A Players "Kim (k), Dana (d), Ole (o)"]
+[Team B "Stakes"]
+[Team B Players "Sam (s), Lee (l)"]
+[First "Team A"]
+[Win "Team A"]
+[Scored by "Kubb: Pitchside 1.0.0 (1.1.0)"]
+[Pitchside:capture "players pitch stance"]
+[Pitchside:wind "light"]
+
+1. k:B d:B
+^a 2.50,4.00 2.50,4.00
+*b 1,3 4,3
+2. s:2I s:2F l:B s:B l:-
+@a 1,2 3,1
+*a 1,2+3,1 0,3 2,3 -
+3. k:4I k:2F d:F o:F k:- d:- o:-
+@b 0,1 2x2,0 4,2
+*b 2x2,0 0,1 4,2 - - -
+4. s:2I l:2I s:F l:F s:F l:- s:- l:-
+@a 0,0 1,1 3,1 4,0
+*a 0,0 1,1 4,0 - - -
+5. k:3I A k:3F d:B o:B k:B d:= o:K
+@a 3,1s
+@b 1,1 2x2,1
+^a 2.60,1.30 2.60,1.30 2.40,1.30 2.60,1.30 2.70,1.30 2.50,4.00
+*b 1,1+2x2,1 0,3 2,3 3,3 - -

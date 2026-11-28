@@ -38,6 +38,7 @@ function R.constants()
 		MATCH_OPTIONS = options, LEVELS = { table.unpack(lobby.LEVELS) }, LOG_BUDGET = lobby.LOG_BUDGET,
 		REPLAY_VERSION = lobby.REPLAY_VERSION, CLIENT = sync.CLIENT, WITH_BYTES = sync.WITH_BYTES,
 		ENGINE = lobby.ENGINE, SEAT_LEVELS = { table.unpack(lobby.SEAT_LEVELS) },
+		THROW_LEVELS = { table.unpack(tw.plan.THROW_LEVELS) },   -- a person's (me.throw), since 1.3
 	}
 end
 
@@ -86,12 +87,23 @@ function R.teamIds(a) return seats.teamIds(a.ctx, a.side) end
 function R.actorsFor(a) return seats.actorsFor(a.need, a.ctx) end
 function R.mayAct(a) return seats.mayAct(a.need, a.ctx, a.me) end
 function R.shownActor(a) return seats.shownActor(a.need, a.ctx) end
-function R.controlFor(a) return seats.controlFor(a.ctx, a.me) end
+function R.controlFor(a) return seats.controlFor(a.ctx, a.me, a.need) end
 function R.sameControl(a) return seats.sameControl(a.a, a.b) end
 function R.playingSide(a) return seats.playingSide(a.ctx, a.me) end
 function R.nextHost(a) return seats.nextHost(a.members, a.host) end
 -- sync.js
-function R.decide(a) return sync.decide(a["local"], a.doc, a.with, a.mine) end
+-- (1.5.0) verify = true: "rebuild" where it said "adopt" for another's snapshot
+function R.decide(a)
+	if js.truthy(a.verify) then return sync.decide(a["local"], a.doc, a.with, a.mine, { verify = true }) end
+	return sync.decide(a["local"], a.doc, a.with, a.mine)
+end
+-- (1.5.0) What this engine offers a shared match (docs/PITCH.md "A match you do not have to
+-- trust"): every player of a match runs its major.minor, so a feature the match's engine
+-- lists is one every player has.
+function R.features()
+	return object { applyFrom = true, rebuild = true, togoBlind = true, reasons = true, snapshotEngine = true,
+		decideVerify = true, engine = lobby.ENGINE }
+end
 function R.rider(a) return sync.rider(a.n, a.seq, a.action, a.bytes, a.client, a.engine) end
 function R.asciiSize(a) return js.asciiSize(a.value) end
 

@@ -1,0 +1,26 @@
+[Notation "2"]
+[Start "2026-11-24 10:30"]
+[End "2026-11-24 11:15"]
+[Duration "45m"]
+[Surface "Sand"]
+[Rules "U.S. Championship 4.0, six from the start"]
+[Base kubbs "5"]
+[Batons "6"]
+[Opening "6"]
+[Team A "North"]
+[Team A Players "Alex (alex)"]
+[Team B "South"]
+[Team B Players "Robin (robin)"]
+[First "Team A"]
+[Win "Team B"]
+[Scored by "Kubb: Pitchside"]
+[Pitchside:capture "pitch"]
+
+1. 3B - - - - -
+2. 3I2RP 2F - - - - -
+@a 1,1 3,0 2,3p
+*a 1,1+3,0 - - - - -
+3. 2IN A 2F B - - - -
+@a 2,3s
+@b 1,0 3,0
+4. 3IYQ F - W X X X

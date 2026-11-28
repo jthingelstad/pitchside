@@ -5,7 +5,7 @@ import Testing
 
 @testable import PitchsideModel
 
-/// kubb-engine v1.1.0's record-mode games (Fixtures/record-games.json): each one's setup,
+/// kubb-engine's record-mode games (v1.5.0's, the same as v1.1.0's) (Fixtures/record-games.json): each one's setup,
 /// events, and the file and warnings the engine's own `record.build` gave on desktop Lua.
 struct RecordFixture: Decodable {
   let name: String
@@ -22,6 +22,13 @@ struct RecordFixture: Decodable {
   }()
 
   static func named(_ name: String) -> RecordFixture { all.first { $0.name == name }! }
+
+  /// The file when the setup is made here: the engine's fixture names the client
+  /// `0.1 (1.1.0)` in its own setup, and Pitchside's label carries the vendored engine.
+  var textHere: String {
+    let engine = (try? Engine.bundledManifest().version) ?? "?"
+    return text.replacingOccurrences(of: "Kubb: Pitchside 0.1 (1.1.0)", with: "Kubb: Pitchside 0.1 (\(engine))")
+  }
 
   /// The fixture's setup as a Pitchside game, in UTC (the start is a wall-clock time).
   var game: Game {
@@ -76,9 +83,9 @@ func replay(_ f: RecordFixture, useFixtureSetup: Bool) throws -> (RecordScorer, 
   @Test func theWorkedGameIsTheSameFileByteForByte() throws {
     let f = RecordFixture.named("example")
     let (scorer, store) = try replay(f, useFixtureSetup: false)
-    #expect(scorer.text == f.text)
-    #expect(store.fileText(scorer.game.id) == f.text)
-    #expect(Data(scorer.text.utf8) == Data(f.text.utf8))
+    #expect(scorer.text == f.textHere)
+    #expect(store.fileText(scorer.game.id) == f.textHere)
+    #expect(Data(scorer.text.utf8) == Data(f.textHere.utf8))
     #expect(scorer.text.contains("5. k:3I A k:3F d:B o:B k:B d:= o:K\n"))
     #expect(scorer.state.over && scorer.winner == .A && scorer.state.how == "king")
     #expect(store.game(scorer.game.id)?.status == .finished)
@@ -158,7 +165,7 @@ func replay(_ f: RecordFixture, useFixtureSetup: Bool) throws -> (RecordScorer, 
     let edit = RecordEdit.replace(id: id, event: RecordEvent.baton(by: "dana"))
     let preview = try scorer.preview(edit)
     #expect(preview.notation!.text.contains("1. k:B d:-\n"))
-    #expect(scorer.text == f.text)  // the preview touched nothing
+    #expect(scorer.text == f.textHere)  // the preview touched nothing
     try scorer.edit(edit)
     #expect(scorer.text.contains("1. k:B d:-\n"))
     // turn 2 had only one kubb to throw in now; two were recorded: a warning, no refusal
@@ -168,7 +175,7 @@ func replay(_ f: RecordFixture, useFixtureSetup: Bool) throws -> (RecordScorer, 
     #expect(again.text == scorer.text)
     // and back
     try scorer.edit(.replace(id: id, event: f.events[1].object!))
-    #expect(scorer.text == f.text)
+    #expect(scorer.text == f.textHere)
   }
 
   /// The timeline puts each event in its turn.

@@ -1,0 +1,18 @@
+[Notation "2"]
+[Surface "Grass"]
+[Rules "U.S. Championship 4.0, six from the start"]
+[Base kubbs "5"]
+[Batons "6"]
+[Opening "6"]
+[Team A "Ringers"]
+[Team A Players "Kim (k), Dana (d), Ole (o)"]
+[Team B "Stakes"]
+[Team B Players "Sam (s), Lee (l)"]
+[First "Team A"]
+[Win "Team B"]
+[Scored by "Kubb: Pitchside"]
+[Pitchside:capture "players"]
+
+1. k:3B k:- k:- d:- o:- k:-
+2. s:2I l:I s:F l:F s:F l:- s:- l:- # advantage line observed in use; b2 toppled a base kubb early; raised (II.B.4a)
+3. k:3I k:E X X X X X

@@ -1,0 +1,53 @@
+{
+  "capture" : {
+    "lay" : false,
+    "stance" : false,
+    "stand" : false,
+    "who" : false
+  },
+  "created" : "1970-01-01T00:00:00Z",
+  "id" : "3B0EDB5A-AB38-4262-AA99-C161B23DD254",
+  "options" : {
+    "first" : "A",
+    "opening" : "2-4-6",
+    "surface" : "grass",
+    "wind" : "off"
+  },
+  "origin" : {
+    "pitchside" : {
+
+    }
+  },
+  "playerKeys" : {
+
+  },
+  "status" : "finished",
+  "teams" : {
+    "A" : {
+      "name" : "Ringers",
+      "players" : [
+        {
+          "name" : "Kim"
+        },
+        {
+          "name" : "Dana"
+        },
+        {
+          "name" : "Ole"
+        }
+      ]
+    },
+    "B" : {
+      "name" : "Stakes",
+      "players" : [
+        {
+          "name" : "Sam"
+        },
+        {
+          "name" : "Lee"
+        }
+      ]
+    }
+  },
+  "updated" : "2026-11-28T23:17:51Z"
+}

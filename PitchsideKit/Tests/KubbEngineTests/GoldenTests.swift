@@ -9,11 +9,26 @@ import Testing
 // bit for bit, so a game scored here can later be shown on the same engine.
 
 struct Corpus: Decodable {
+  /// The winner's record, or (engine 1.5.0's m27, a record-mode game played from its
+  /// notation) only the winning side, as a string.
   struct Winner: Decodable, Equatable {
     let winner: String
-    let turns: Int
-    let thrown: Int
-    let hits: Int
+    let turns: Int?
+    let thrown: Int?
+    let hits: Int?
+
+    init(from decoder: Decoder) throws {
+      if let side = try? decoder.singleValueContainer().decode(String.self) {
+        (winner, turns, thrown, hits) = (side, nil, nil, nil)
+        return
+      }
+      let c = try decoder.container(keyedBy: Keys.self)
+      winner = try c.decode(String.self, forKey: .winner)
+      turns = try c.decode(Int.self, forKey: .turns)
+      thrown = try c.decode(Int.self, forKey: .thrown)
+      hits = try c.decode(Int.self, forKey: .hits)
+    }
+    private enum Keys: String, CodingKey { case winner, turns, thrown, hits }
   }
   struct Action: Decodable, Equatable {
     let type: String
@@ -89,7 +104,10 @@ func drivingEngine() throws -> Engine {
     }
   }
 
-  @Test(arguments: 0..<21) func matchPlaysAsOnTheReference(_ index: Int) throws {
+  /// Every match in the corpus: 29 at 1.5.0; m27 is a record-mode game.
+  @Test func theCorpusHasTwentyNineMatches() { #expect(Corpus.shared.matches.count == 29) }
+
+  @Test(arguments: 0..<29) func matchPlaysAsOnTheReference(_ index: Int) throws {
     let corpus = Corpus.shared
     let want = try #require(corpus.matches.indices.contains(index) ? corpus.matches[index] : nil)
     let engine = try drivingEngine()

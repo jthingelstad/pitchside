@@ -566,6 +566,14 @@ generated team names, the rules choice).
   window buttons (`clearsWindowControls`). Version 1.0.0, build 73, has all of it and
   was submitted to App Review that evening on Jamie's word; it releases by itself on
   approval (`docs/DISTRIBUTION.md`).
+- **Status (2026-11-28).** Version 1.0.1, not uploaded: a crafted game file could freeze
+  the app (pk-kubb-score's reader and Pitchside's roster pattern took quadratic time on a
+  long line). The reader is pk-kubb-score `v2-2026.11.1`, the roster is read by hand, and
+  `PitchsideModel/SafeReading.swift` caps a file at 256 KB and a line at 8,192 characters,
+  reads off the main actor with a ten-second limit (Open file shows a cancellable
+  "Opening" card), and keeps `unreadable.json` so a saved file that failed, timed out or
+  was being read when the app stopped is not read again on each launch. The engine moved
+  from v1.1.0 to v1.5.0; record mode's files are the same bytes.
 - **Navigation and appearance.** The live pitch uses the full screen. Leaving it for Games,
   the timeline, play by play or a finished score sheet restores the section bar.
   Games, Roster and Stats are available during setup and browsing. Switching sections preserves drafts and
@@ -583,7 +591,7 @@ generated team names, the rules choice).
   using the engine's next action and allowed events. `TimelineView.swift` previews
   corrections. `Demo.swift` supplies invented games for DEBUG builds.
   `PitchsideKit/` contains the Lua interpreter and musl maths, `KubbEngine`
-  (kubb-engine v1.1.0), `Notation` (the pk-kubb-score v2-2026.11 reader running in
+  (kubb-engine v1.5.0), `Notation` (the pk-kubb-score v2-2026.11.1 reader running in
   JavaScriptCore), `PitchsideModel` and `PitchsideDesign`. The Xcode UI tests live in
   `PitchsideUITests/`. The working reference and simulator screenshots are under
   `docs/design/`.
@@ -591,7 +599,10 @@ generated team names, the rules choice).
   `ScorerFactory`. `AppModel` uses `RecordScorer.Factory`. The scorer calls
   `record.rebuild` on open, `record.add` for observations and `record.build` for an edit
   preview. The engine returns the state, warnings, sheet and notation. See kubb-engine
-  `docs/RECORD.md` at v1.1.0 for the record contract that implements section 5's proposal.
+  `docs/RECORD.md` (unchanged from v1.1.0 to v1.5.0) for the record contract that implements
+  section 5's proposal. Record mode keeps no snapshot: a saved game is its setup and its
+  events, so 1.5.0's snapshot check (`engine` in a session snapshot) never touches it, and
+  games saved by app 1.0.0 on engine 1.1.0 rebuild byte for byte (`Fixtures/saved-1.0.0`).
 - **Storage.** Under Application Support `Pitchside/`, the roster is `roster.json` and
   each game has a `games/<uuid>/` directory. In `events.jsonl` the start entry pins
   setup, including typed names and explicit player ids. Each observation has its record
@@ -603,6 +614,8 @@ generated team names, the rules choice).
   Undoing a correction to a finished game keeps the sheet open when the result still stands.
   Each opening of a local sheet reads its history and engine warnings from the journal.
   A newline terminates each synced entry. The next append truncates a torn tail.
+  `unreadable.json` (`ReadQuarantine`) names each saved file the reader is not to read
+  again, by its sha256, until the text changes or the scorer asks to try again.
   `game.json` keeps the game summary and `game.txt` is the engine's current notation,
   a draft until `state.over`. Opening the app repairs stale exports from the journal.
   `GameMirror` copies each finished game scored here (not opened files) as

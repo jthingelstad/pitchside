@@ -1,0 +1,6 @@
+{"at":"2026-11-28T23:17:50Z","capture":"turn","kind":"start","payload":{"setup":{"teams":{"A":{"name":"Ringers","players":[{"name":"Kim"},{"name":"Dana"},{"name":"Ole"}]},"B":{"name":"Stakes","players":[{"name":"Sam"},{"name":"Lee"}]}}}},"seq":1}
+{"_log":{"at":"2026-11-28T23:17:50Z","capture":"turn","seq":2},"base":1,"id":"e2","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:50Z","capture":"turn","seq":3},"id":"e3","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:50Z","capture":"turn","seq":4},"id":"e4","result":"in","type":"toss"}
+{"_log":{"at":"2026-11-28T23:17:50Z","capture":"turn","seq":5},"id":"e5","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:50Z","capture":"turn","seq":6},"id":"e6","type":"call","winner":"A"}

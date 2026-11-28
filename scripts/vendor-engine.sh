@@ -27,7 +27,7 @@
 set -euo pipefail
 
 # The one engine Pitchside carries.
-TAG=v1.1.0
+TAG=v1.5.0
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 source_dir=${KUBB_ENGINE_SOURCE:-$root/../kubb-engine}

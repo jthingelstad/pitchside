@@ -32,7 +32,7 @@
 set -euo pipefail
 
 # The one notation edition Pitchside reads with.
-PKTAG=v2-2026.11
+PKTAG=v2-2026.11.1
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 source_dir=${PK_KUBB_SCORE:-$root/../pk-kubb-score}

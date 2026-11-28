@@ -37,7 +37,7 @@ public final class NotationReader {
   private let context: JSContext
   /// The pk-kubb-score release these files are from (Vendor/SOURCE's tag), e.g.
   /// `v2-2026.11`.
-  public static let edition = "v2-2026.11"
+  public static let edition = "v2-2026.11.1"
 
   public init() throws {
     guard let context = JSContext() else { throw NotationError.reader("no JavaScript context") }
@@ -214,6 +214,20 @@ public final class NotationReader {
           falls: fell ? fell.entries.map(word => word && places(word, fell.precision)) : []
         };
       }
+      // A roster of one, "Name (id)": the name, at least one space, then the id in
+      // parentheses, with no comma or parenthesis in either. Read by hand: the
+      // expression this replaced, /^([^,()]+?)\s+\(([^,()]+)\)$/, let the name's lazy
+      // run and the spaces overlap, and took quadratic time on a long run of spaces.
+      function soloPlayer(roster) {
+        if (roster.length < 4 || roster[roster.length - 1] !== ')') return null;
+        const open = roster.indexOf('(');
+        if (open < 1) return null;
+        const id = roster.slice(open + 1, -1), before = roster.slice(0, open);
+        if (!id || /[,()]/.test(id) || /[,)]/.test(before)) return null;
+        const name = before.trimEnd();
+        if (!name || name.length === before.length) return null;
+        return { name: name, id: id };
+      }
       function grammar(text) {
         try { PK.parse(text); return { ok: true }; }
         catch (e) {
@@ -231,10 +245,10 @@ public final class NotationReader {
           if (/^Throwing Wood(?: |$)/.test(a.headers['Scored by'] || '')) {
             for (const side of ['A', 'B']) {
               const roster = a.headers['Team ' + side + ' Players'] || '';
-              const solo = /^([^,()]+?)\s+\(([^,()]+)\)$/.exec(roster);
+              const solo = soloPlayer(roster);
               if (!solo || a.players.some(p => p.side === side)) continue;
               const s = a.stats[side];
-              a.players.push({id: solo[2], name: solo[1], side: side, batons: s.batons,
+              a.players.push({id: solo.id, name: solo.name, side: side, batons: s.batons,
                 hits: s.hits, field: s.field, base: s.base, kings: s.kings, hitPct: s.hitPct});
             }
           }
