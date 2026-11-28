@@ -25,6 +25,11 @@ struct ScoreSheetView: View {
         let text = model.text(game)
         let read = model.read(game)
         result(game, read)
+        if let why = model.readProblem(game) {
+          // Said once here; the file is kept as it is and not read on each launch.
+          Text("Pitchside could not read this game. \(why)").psHelp()
+          Button("Try reading it again") { model.readAgain(game) }.buttonStyle(.quiet)
+        }
         if game.isReference, let entry = model.reference(id) { ReferenceCreditCard(entry: entry) }
         if let read {
           ViewThatFits(in: .horizontal) {

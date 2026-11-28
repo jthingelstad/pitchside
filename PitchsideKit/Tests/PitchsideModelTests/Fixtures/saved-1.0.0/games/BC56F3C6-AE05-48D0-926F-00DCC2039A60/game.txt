@@ -1,0 +1,17 @@
+[Notation "2"]
+[Surface "Grass"]
+[Rules "U.S. Championship 4.0, 2-4-6"]
+[Base kubbs "5"]
+[Batons "6"]
+[Opening "2-4-6"]
+[Team A "Ringers"]
+[Team A Players "Kim (k), Dana (d), Ole (o)"]
+[Team B "Stakes"]
+[Team B Players "Sam (s), Lee (l)"]
+[First "Team A"]
+[Win "Team A"]
+[Scored by "Kubb: Pitchside"]
+[Pitchside:capture "turns"]
+
+1. B -
+2. IE X X X X # king toppled by a thrown kubb

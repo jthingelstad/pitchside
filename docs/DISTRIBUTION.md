@@ -5,12 +5,41 @@ on Jamie's word ("I've run it. Submit."), and is Waiting for Review. It is set t
 release by itself once Apple approves it. This file lists what a submission needs and
 what was done. Every upload, every tester group and the App Store are Jamie's call.
 
-Updated on 2026-11-26, after the submission. "Ours" means
+Updated on 2026-11-26, after the submission, and on 2026-11-28 for 1.0.1. "Ours" means
 work in this repository. "Jamie" means a step in App Store Connect or the developer
 portal.
 
 **What is left, in order, is the [submission checklist](#submission-checklist) at the
 end.**
+
+## 1.0.1 (in a pull request, 2026-11-28; nothing uploaded)
+
+`VERSION` is `1.0.1`. 1.0.0 is in App Review, so the next build needs a higher version,
+and this one only fixes things: no new screen, no new feature, the same files. A patch says
+that. Uploading it, and when, is Jamie's call; if 1.0.0 is approved first, 1.0.1 follows it
+as an update, and if it is rejected, 1.0.1 can be the build that answers.
+
+- **A crafted file could freeze the app.** Opening one with a long line of spaces in a
+  player header kept the reader busy for seconds to minutes, and because finished games are
+  read at every launch, every launch after it. The notation reader is now pk-kubb-score
+  `v2-2026.11.1`, which reads in time in proportion to the file; a file over 256 KB or with
+  a line over 8,192 characters is refused before reading (the largest archived game is
+  1,747 bytes, its longest line 319 characters); the reader runs in the background with a
+  ten-second limit and a Cancel button; and a saved file that fails is not read again on
+  each launch.
+- **Engine 1.5.0** (from 1.1.0). Pitchside uses record mode only, whose code and contract
+  did not change between them. 1.5.0's snapshot check is for physics matches; record mode
+  saves the setup and the events, not a snapshot, so every game saved by 1.0.0 opens and
+  rebuilds to the same file, byte for byte (tested with games saved by 1.0.0).
+
+**What's New** (draft, for Jamie to approve):
+
+> Opening a game file is safer. Pitchside now reads a file in the background, shows that
+> it is opening it with a Cancel button, and turns away a file far too large to be a game
+> of kubb with a plain message, instead of stopping to read it. A file that cannot be read
+> says so once and does not slow the app down afterwards.
+>
+> Also under the hood: the latest Kubb Engine. Your games and scores are unchanged.
 
 ## Where the record stands (2026-11-26, evening)
 
@@ -245,7 +274,7 @@ Expect 4+. The build makes no Kids Category claim. [Apple's rating definitions](
 ## Third-party content
 
 **What ships.** Fourteen games from the Planet Kubb wiki archive (2011 to 2015),
-files from pk-kubb-score at tag `v2-2026.11`, unchanged (a checksum file guards them).
+files from pk-kubb-score at tag `v2-2026.11.1` (1.0.0 shipped `v2-2026.11`; the games are the same bytes), unchanged (a checksum file guards them).
 They carry the real names of players, scorers, events and places. Each one's sheet has
 a credit: event, date, place, teams, who scored it, who entered it, the source, an
 "Archive file" link and, where there is one, the video. Under it: "From the Planet Kubb
@@ -393,7 +422,7 @@ it.
 
 ## The version
 
-`VERSION` is `1.0.0`, named by Jamie on 2026-11-26, as Throwing Wood and its engine
+`VERSION` is `1.0.1` since 2026-11-28 (above, "1.0.1"). It was `1.0.0`, named by Jamie on 2026-11-26, as Throwing Wood and its engine
 shipped. The record's version string was changed from "1.0" to `1.0.0` on 2026-11-26,
 so the build and the page match.
 

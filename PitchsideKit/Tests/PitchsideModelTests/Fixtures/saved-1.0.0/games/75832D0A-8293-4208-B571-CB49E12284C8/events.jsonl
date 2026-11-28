@@ -1,0 +1,41 @@
+{"at":"2026-11-28T23:17:51Z","capture":"turn who stand","kind":"start","payload":{"setup":{"capture":{"pitch":true,"players":true},"client":"0.1 (1.1.0)","event":"Fall Open, pool 2","first":"A","location":"Riverside Park, Pitch 4","opening":"2-4-6","start":{"day":24,"hour":10,"min":0,"month":11,"year":2026},"surface":"grass","teams":{"A":{"name":"Ringers","players":[{"name":"Kim"},{"name":"Dana"},{"name":"Ole"}]},"B":{"name":"Stakes","players":[{"name":"Sam"},{"name":"Lee"}]}},"wind":"light"}},"seq":1}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand","seq":2},"at":[{"across":1.5,"depth":4}],"base":1,"by":"kim","id":"e2","stance":{"across":2.5,"depth":4},"type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand","seq":3},"at":[{"across":4.5,"depth":4}],"base":1,"by":"dana","id":"e3","stance":{"across":2.5,"depth":4},"type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand","seq":4},"at":{"across":1.2,"depth":2.4},"by":"sam","id":"e4","result":"in","type":"toss"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand","seq":5},"at":{"across":3.6,"depth":1.1},"by":"sam","id":"e5","result":"in","type":"toss"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand","seq":6},"at":[{"across":1.2,"depth":2.4},{"across":3.6,"depth":1.1}],"by":"sam","field":2,"id":"e6","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand","seq":7},"at":[{"across":0.5,"depth":4}],"base":1,"by":"lee","id":"e7","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand","seq":8},"at":[{"across":2.5,"depth":4}],"base":1,"by":"sam","id":"e8","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand","seq":9},"by":"lee","id":"e9","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand","seq":10},"id":"e10","lay":true,"type":"capture"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand lay","seq":11},"at":{"across":0.4,"depth":1.5},"by":"kim","id":"e11","result":"in","type":"toss"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand lay","seq":12},"at":{"across":2.2,"depth":0.6},"by":"kim","id":"e12","result":"in","type":"toss"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand lay","seq":13},"at":{"across":2.8,"depth":0.9},"by":"kim","id":"e13","result":"in","type":"toss"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand lay","seq":14},"at":{"across":4.1,"depth":2.2},"by":"kim","id":"e14","result":"in","type":"toss"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand lay","seq":15},"at":[{"across":2.2,"depth":0.6},{"across":2.8,"depth":0.9}],"by":"kim","field":2,"id":"e15","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand lay","seq":16},"at":[{"across":0.4,"depth":1.5}],"by":"dana","field":1,"id":"e16","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand lay","seq":17},"at":[{"across":4.1,"depth":2.2}],"by":"ole","field":1,"id":"e17","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand lay","seq":18},"by":"kim","id":"e18","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand lay","seq":19},"by":"dana","id":"e19","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn who stand lay","seq":20},"id":"e20","pitch":false,"players":false,"stance":true,"type":"capture"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":21},"by":"ole","id":"e21","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":22},"at":{"across":0.7,"depth":0.8},"by":"sam","id":"e22","result":"in","type":"toss"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":23},"at":{"across":1.9,"depth":1.2},"by":"sam","id":"e23","result":"in","type":"toss"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":24},"at":{"across":3.4,"depth":1.3},"by":"lee","id":"e24","result":"in","type":"toss"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":25},"at":{"across":4.4,"depth":0.5},"by":"lee","id":"e25","result":"in","type":"toss"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":26},"at":[{"across":0.7,"depth":0.8}],"by":"sam","field":1,"id":"e26","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":27},"at":[{"across":1.9,"depth":1.2}],"by":"lee","field":1,"id":"e27","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":28},"at":[{"across":4.4,"depth":0.5}],"by":"sam","field":1,"id":"e28","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":29},"by":"lee","id":"e29","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":30},"by":"sam","id":"e30","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":31},"by":"lee","id":"e31","type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":32},"at":{"across":1.4,"depth":1.6},"by":"kim","id":"e32","result":"in","type":"toss"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":33},"at":{"across":2.3,"depth":1.2},"by":"kim","id":"e33","result":"in","type":"toss"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":34},"at":{"across":2.6,"depth":1.7},"by":"kim","id":"e34","result":"in","type":"toss"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":35},"applies":true,"id":"e35","meters":2,"type":"advantage"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":36},"at":[{"across":1.4,"depth":1.6},{"across":2.3,"depth":1.2},{"across":2.6,"depth":1.7}],"by":"kim","field":3,"id":"e36","stance":{"across":2.6,"depth":1.3},"type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":37},"at":[{"across":0.5,"depth":4}],"base":1,"by":"dana","id":"e37","stance":{"across":2.6,"depth":1.3},"type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":38},"at":[{"across":2.5,"depth":4}],"base":1,"by":"ole","id":"e38","stance":{"across":2.4,"depth":1.3},"type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":39},"at":[{"across":3.5,"depth":4}],"base":1,"by":"kim","id":"e39","stance":{"across":2.6,"depth":1.3},"type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":40},"by":"dana","id":"e40","stance":{"across":2.7,"depth":1.3},"type":"baton"}
+{"_log":{"at":"2026-11-28T23:17:51Z","capture":"turn lay stance","seq":41},"by":"ole","id":"e41","king":true,"stance":{"across":2.5,"depth":4},"time":{"day":24,"hour":10,"min":42,"month":11,"year":2026},"type":"baton"}

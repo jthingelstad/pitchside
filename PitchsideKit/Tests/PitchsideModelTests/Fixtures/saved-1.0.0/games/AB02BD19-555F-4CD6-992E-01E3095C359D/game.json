@@ -1,0 +1,55 @@
+{
+  "capture" : {
+    "lay" : false,
+    "stance" : false,
+    "stand" : false,
+    "who" : false
+  },
+  "created" : "2026-11-24T10:00:00Z",
+  "event" : "Fall Open, pool 2",
+  "id" : "AB02BD19-555F-4CD6-992E-01E3095C359D",
+  "location" : "Riverside Park, Pitch 4",
+  "options" : {
+    "first" : "A",
+    "opening" : "2-4-6",
+    "surface" : "grass",
+    "wind" : "light"
+  },
+  "origin" : {
+    "pitchside" : {
+
+    }
+  },
+  "playerKeys" : {
+
+  },
+  "status" : "finished",
+  "teams" : {
+    "A" : {
+      "name" : "Ringers",
+      "players" : [
+        {
+          "name" : "Kim"
+        },
+        {
+          "name" : "Dana"
+        },
+        {
+          "name" : "Ole"
+        }
+      ]
+    },
+    "B" : {
+      "name" : "Stakes",
+      "players" : [
+        {
+          "name" : "Sam"
+        },
+        {
+          "name" : "Lee"
+        }
+      ]
+    }
+  },
+  "updated" : "2026-11-28T23:17:50Z"
+}

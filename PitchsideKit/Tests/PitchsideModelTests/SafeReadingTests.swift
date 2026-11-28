@@ -1,0 +1,205 @@
+import Foundation
+import KubbEngine
+import Notation
+import Testing
+
+@testable import PitchsideModel
+
+/// A crafted file: a long run of spaces inside the player headers, the shape that made
+/// pk-kubb-score's reader (before v2-2026.11.1) and Pitchside's roster pattern take
+/// quadratic time. 120 KB took the old reader over half a minute.
+func hostileGame(spaces: Int) -> String {
+  let run = String(repeating: " ", count: spaces)
+  return """
+    [Team A Players "a\(run)b"]
+    [Team B Players "c\(run)(d"]
+    [Scored by "Throwing Wood 0.0.1"]
+
+    1. 0I a:B
+
+    """
+}
+
+func seconds(_ body: () async throws -> Void) async rethrows -> Double {
+  let start = ContinuousClock.now
+  try await body()
+  let d = ContinuousClock.now - start
+  return Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18
+}
+
+@Suite struct HostileFileTests {
+  /// The vendored reader, with no caps in front of it, reads the 120 KB file in
+  /// linear time.
+  @Test func theReaderItselfIsLinear() async throws {
+    let reader = try NotationReader()
+    let t = await seconds { _ = try? reader.read(hostileGame(spaces: 120_000)) }
+    // Under a second alone; the old reader took over half a minute.
+    #expect(t < 5)
+  }
+
+  /// Opened as a file, it is refused for its line length before the reader sees it,
+  /// with words a person can read.
+  @Test func aLongLineIsRefusedKindly() async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "hostile-\(UUID().uuidString).txt")
+    try Data(hostileGame(spaces: 120_000).utf8).write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    var refusal: OpenRefusal?
+    let t = await seconds {
+      do { _ = try FileLimits.text(at: url) } catch let e as OpenRefusal { refusal = e } catch {}
+    }
+    #expect(t < 1)
+    #expect(refusal == .lineTooLong(line: 1, length: 120_000 + 21))
+    #expect(refusal?.description.contains("Pitchside opens files whose lines are up to") == true)
+  }
+
+  /// A file over 256 KB is refused by its size, without being read whole.
+  @Test func aLargeFileIsRefused() throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "large-\(UUID().uuidString).txt")
+    try Data(String(repeating: "1. 0I a:B\n", count: 60_000).utf8).write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    #expect(throws: OpenRefusal.tooLarge(bytes: 600_000)) { try FileLimits.text(at: url) }
+    #expect(OpenRefusal.tooLarge(bytes: 600_000).description.contains("much larger than any game"))
+  }
+
+  /// Every archived game Pitchside ships is far inside the limits.
+  @Test func theReferenceGamesAreWellInside() throws {
+    for game in ReferenceGames.all() {
+      try FileLimits.check(game.text)
+      #expect(game.text.utf8.count * 50 < FileLimits.maxBytes)
+    }
+  }
+
+  /// Just inside the caps, the background reader answers in bounded time.
+  @Test func theBackgroundReaderIsBounded() async throws {
+    let text = hostileGame(spaces: FileLimits.maxLineLength - 40)
+    try FileLimits.check(text)
+    let t = await seconds { _ = try? await BackgroundReader.read(text) }
+    // Generous: the other suites run beside this one.
+    #expect(t < 10)
+  }
+
+  /// A read past its time is a refusal, not a wait.
+  @Test func aSlowReadTimesOut() async throws {
+    let text = ReferenceGames.all()[0].text
+    let slow: @Sendable (String) throws -> GameRead = { text in
+      Thread.sleep(forTimeInterval: 10)
+      return try NotationReader().read(text)
+    }
+    let t = try await seconds {
+      await #expect(throws: OpenRefusal.timedOut) {
+        try await BackgroundReader.read(text, timeout: .milliseconds(200), using: slow)
+      }
+    }
+    // Well before the slow reader would answer, even with the other suites running.
+    #expect(t < 6)
+    #expect(OpenRefusal.timedOut.description == "Pitchside took too long reading this file and stopped. It may not be a game of kubb.")
+  }
+
+  /// Cancelling the wait answers at once.
+  @Test func aReadCanBeCancelled() async throws {
+    let task = Task { try await BackgroundReader.read(ReferenceGames.all()[0].text, timeout: .seconds(30)) }
+    task.cancel()
+    await #expect(throws: CancellationError.self) { try await task.value }
+  }
+
+  /// And a good file reads, off the main actor, as the reader reads it in place.
+  @Test func aGoodFileReads() async throws {
+    let text = ReferenceGames.all()[0].text
+    let read = try await BackgroundReader.read(text)
+    #expect(try read.analysis.rows.count == NotationReader().read(text).analysis.rows.count)
+  }
+}
+
+@Suite struct QuarantineTests {
+  /// A file that failed is not read again on the next launch, until its text changes.
+  @Test func aFailedFileIsNotReadAgain() throws {
+    let root = try scratch().root
+    let id = UUID()
+    let text = hostileGame(spaces: 10)
+    do {
+      let q = ReadQuarantine(root: root)
+      q.begin(id, text: text)
+      q.failed(id, text: text, why: OpenRefusal.timedOut.description)
+    }
+    let next = ReadQuarantine(root: root)
+    #expect(next.refusal(id, text: text) == OpenRefusal.timedOut.description)
+    #expect(next.refusal(id, text: text + "2. 0I c:-\n") == nil)
+    next.forget(id)
+    #expect(ReadQuarantine(root: root).refusal(id, text: text) == nil)
+  }
+
+  /// A read the app never finished (stopped or crashed part way) counts as failed.
+  @Test func aReadThatNeverFinishedCountsAsFailed() throws {
+    let root = try scratch().root
+    let id = UUID()
+    let text = hostileGame(spaces: 10)
+    ReadQuarantine(root: root).begin(id, text: text)
+    let next = ReadQuarantine(root: root)
+    #expect(next.refusal(id, text: text) == OpenRefusal.timedOut.description)
+    #expect(next.entries[id]?.reading == false)
+  }
+
+  /// A read that succeeds leaves nothing behind.
+  @Test func aGoodReadLeavesNothing() throws {
+    let root = try scratch().root
+    let id = UUID()
+    let q = ReadQuarantine(root: root)
+    q.begin(id, text: "x")
+    q.succeeded(id)
+    #expect(ReadQuarantine(root: root).entries.isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: root.appending(path: "unreadable.json").path))
+  }
+}
+
+/// Games saved by Pitchside 1.0.0 on engine 1.1.0 (Fixtures/saved-1.0.0: every record
+/// fixture game finished, the worked example with an undo, a redo and an undone
+/// correction in its journal, and the example again part way, still on the pitch).
+@Suite struct SavedByOneZeroZeroTests {
+  func store() throws -> GameStore {
+    let fixture = Bundle.module.url(forResource: "Fixtures/saved-1.0.0", withExtension: nil)!
+    let root = FileManager.default.temporaryDirectory.appending(path: "pitchside-saved-\(UUID().uuidString)")
+    try FileManager.default.copyItem(at: fixture, to: root)
+    return try GameStore(root: root)
+  }
+
+  /// Each one opens on this engine and rebuilds to the same file, byte for byte, with
+  /// nothing refused and nothing lost: the journal is the setup and the events, which
+  /// record mode reads as it did (it keeps no snapshot).
+  @Test func everySavedGameOpensTheSame() throws {
+    let store = try store()
+    let games = store.games()
+    #expect(games.count == 12)
+    for game in games {
+      let saved = try #require(store.fileText(game.id))
+      let records = try store.log(game.id).events.count
+      let scorer = try RecordScorer(game: game, store: store, appVersion: "1.0.1", zone: .gmt, stampTimes: false)
+      #expect(scorer.text == saved, "\(game.id)")
+      #expect(scorer.state.over == (game.status == .finished))
+      #expect(store.game(game.id)?.status == game.status)
+      // opening it added nothing to its journal
+      #expect(try store.log(game.id).events.count == records)
+      let read = try NotationReader().read(saved)
+      #expect(read.analysis.rows.count == scorer.rows.count)
+    }
+  }
+
+  /// The game left on the pitch carries on to the same finish as the whole example.
+  @Test func theGameOnThePitchCarriesOn() throws {
+    let store = try store()
+    let game = try #require(store.games().first { $0.status == .playing })
+    let scorer = try RecordScorer(game: game, store: store, appVersion: "1.0.1", zone: .gmt, stampTimes: false)
+    let example = RecordFixture.named("example")
+    #expect(scorer.records.count == 20)
+    for e in example.events.dropFirst(20) { _ = try scorer.add(e.object!) }
+    #expect(scorer.state.over && scorer.winner == example.winner)
+    // The same turns as the whole example, as the engine itself wrote them.
+    #expect(Self.turns(scorer.text) == Self.turns(example.text))
+    // Undo still reaches back into what 1.0.0 recorded.
+    try scorer.undo()
+    #expect(!scorer.state.over)
+  }
+
+  static func turns(_ text: String) -> [Substring] {
+    text.split(separator: "\n").filter { !$0.hasPrefix("[") }
+  }
+}

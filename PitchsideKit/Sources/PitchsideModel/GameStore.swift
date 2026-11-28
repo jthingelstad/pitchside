@@ -132,6 +132,7 @@ public final class GameStore {
   /// Keeps a game file opened from elsewhere as a finished game of its own. Throws the
   /// reader's refusal (a Kid game, or no turns) before keeping anything.
   public func open(fileText text: String, named name: String, reader: NotationReader) throws -> Game {
+    try FileLimits.check(text)
     let read = try reader.read(text)
     let game = Self.game(from: read, origin: .file(name))
     try writeFile(text, for: game.id)

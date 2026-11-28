@@ -38,6 +38,13 @@ team and player names, is also in the Files app under iCloud Drive › Pitchside
 the scorer's own iCloud (On My iPhone › Kubb: Pitchside when iCloud Drive is off).
 The roster stays on the phone. Nothing is sent to us.
 
+**Open file** reads a Planet Kubb Notation file someone else scored, such as one from
+Throwing Wood. Pitchside opens files up to 256 KB whose lines are up to 8,192 characters
+(the largest game in the Planet Kubb archive is under 2 KB), reads them in the
+background while an “Opening” card offers Cancel, and gives up after ten seconds. A file
+it cannot read says why once and is not kept; a saved game that once failed to read is
+not read again on each launch, and its score sheet offers to try again.
+
 <img src="docs/design/build-shots/Landscape-turn-history.png" width="700" alt="Live pitch on the left, with an earlier turn expanded above the current throw on the right">
 
 ## Print a Throwing Wood game
@@ -86,7 +93,7 @@ and [Pitchside/Fonts](Pitchside/Fonts).
 The reference games in
 [PitchsideKit/Sources/PitchsideModel/ReferenceGames](PitchsideKit/Sources/PitchsideModel/ReferenceGames)
 are files from [pk-kubb-score](https://github.com/Planet-Kubb/pk-kubb-score) at tag
-`v2-2026.11`, shipped unmodified. They were scored by Planet Kubb wiki members, who are
+`v2-2026.11.1`, shipped unmodified. They were scored by Planet Kubb wiki members, who are
 credited in each file and on its sheet. Planet Kubb published its content under Creative
 Commons BY-SA (its 2012 scoring post, kept in pk-kubb-score under `sources/planetkubb.com/`);
 no version is stated, and pk-kubb-score has no licence file of its own.

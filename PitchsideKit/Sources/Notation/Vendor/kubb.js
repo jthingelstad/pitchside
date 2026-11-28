@@ -64,6 +64,11 @@ function parseAction(s, phase) {
   return null;
 }
 
+// A repair reads a player glued to an action with no colon (jtb, EB). It only
+// tries actions this long or shorter, far longer than any real one.
+const MAX_REPAIR = 32;
+const isPlayerChar = c => (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+
 // Split an optional player token off an action. The colon is optional, so
 // "jtB" is player jt throwing B; lowercase players and uppercase actions keep
 // that unambiguous ("fB" is player f, "FB" is a field-then-base baton).
@@ -85,8 +90,15 @@ function parseToken(raw, phase) {
   }
   const a = parseAction(raw, phase);
   if (a) return { ...a, player: null, raw };
-  for (let i = raw.length - 1; i > 0; i--) {
-    if (!/^[A-Za-z_]+$/.test(raw.slice(0, i))) continue;
+  // Try the shortest action first. The player is the letters at the front,
+  // so only a split inside them can be a reading. No action is longer than
+  // MAX_REPAIR characters, and the bound keeps a long token linear: trying
+  // every split of it would be quadratic.
+  let letters = 0;
+  while (letters < raw.length && isPlayerChar(raw.charCodeAt(letters))) letters++;
+  const from = Math.min(raw.length - 1, letters);
+  const to = Math.max(1, raw.length - MAX_REPAIR);
+  for (let i = from; i >= to; i--) {
     const b = parseAction(raw.slice(i), phase);
     // The grammar wants a colon here (jtb, EB), so this reading is a repair.
     if (b) {
@@ -256,6 +268,39 @@ function parseTurnLine(line, lineNo) {
   return turn;
 }
 
+// A header line, [Key "value"], as [key, value], or null. This reads what
+// /^\[\s*([^"\]]+?)\s+"(.*)"\s*\]$/ matched, by hand: the key's lazy run and
+// the spaces after it overlap, so that expression took quadratic time on a
+// long run of spaces. Every step here looks at each character once.
+const isSpace = c => /\s/.test(c);
+const LINE_BREAK = /[\n\r\u2028\u2029]/;
+
+function readHeader(s) {
+  if (s[0] !== '[') return null;
+  let q = 1;
+  while (q < s.length && s[q] !== '"' && s[q] !== ']') q++;
+  if (s[q] !== '"') return null;
+  // The key is what lies between [ and the first quote, less the spaces
+  // around it, and at least one space must come before the quote.
+  const between = s.slice(1, q);
+  let lead = 0;
+  while (lead < between.length && isSpace(between[lead])) lead++;
+  let key;
+  if (lead < between.length) {
+    const rest = between.slice(lead);
+    key = rest.trimEnd();
+    if (key.length === rest.length) return null;
+  } else {
+    // Only spaces: the expression took the second-to-last one as the key.
+    if (between.length < 2) return null;
+    key = between[between.length - 2];
+  }
+  // The value runs to the last quote, which only spaces may separate from
+  // the closing bracket. This expression has no overlap and stays linear.
+  const v = s.slice(q).match(/^"(.*)"\s*\]$/);
+  return v ? [key, v[1]] : null;
+}
+
 export function parseGame(text) {
   const headers = {};
   const turns = [];
@@ -263,10 +308,10 @@ export function parseGame(text) {
   text.replace(/\r\n?/g, '\n').split('\n').forEach((line, i) => {
     const s = line.trim();
     if (!s) return;
-    const h = s.match(/^\[\s*([^"\]]+?)\s+"(.*)"\s*\]$/);
+    const h = readHeader(s);
     if (h) {
       if (turns.length) warnings.push(`Line ${i + 1}: a header after the turns; headers come first.`);
-      headers[h[1]] = h[2];
+      headers[h[0]] = h[1];
       return;
     }
     if (s.startsWith('#')) return;
@@ -298,14 +343,30 @@ export function parseGame(text) {
 
 // ---------- players ----------
 
+// "Name (id)" as [name, id], or null. This reads what
+// /^(.*?)\s*\(([^)]+)\)$/ matched, by hand: there the name's lazy run and the
+// spaces before ( overlap, and a long run of spaces took quadratic time
+// (120 KB took seconds). The id is everything after the first ( that has no
+// ) after it, up to the closing ); the name is what comes before, less the
+// spaces at its end.
+function readPlayer(s) {
+  if (s.length < 3 || s[s.length - 1] !== ')') return null;
+  const close = s.lastIndexOf(')', s.length - 2);
+  const open = s.indexOf('(', close + 1);
+  if (open < 0 || open > s.length - 3) return null;
+  const name = s.slice(0, open).trimEnd();
+  if (LINE_BREAK.test(name)) return null;
+  return [name, s.slice(open + 1, -1)];
+}
+
 export function playerNames(headers) {
   const names = {};
   for (const side of ['A', 'B']) {
     const v = headers[`Team ${side} Players`];
     if (!v) continue;
     for (const part of v.split(',')) {
-      const m = part.trim().match(/^(.*?)\s*\(([^)]+)\)$/);
-      if (m) names[m[2].toLowerCase()] = m[1];
+      const m = readPlayer(part.trim());
+      if (m) names[m[1].toLowerCase()] = m[0];
     }
   }
   return names;
