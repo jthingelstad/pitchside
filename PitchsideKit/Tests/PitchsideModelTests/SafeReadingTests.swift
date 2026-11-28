@@ -102,6 +102,31 @@ func seconds(_ body: () async throws -> Void) async rethrows -> Double {
     await #expect(throws: CancellationError.self) { try await task.value }
   }
 
+  /// A file provider that stalls: Cancel stops the wait at once, and the clock stops it
+  /// too (Codex on pull request 23).
+  @Test func aStalledLoadCanBeCancelledOrTimesOut() async throws {
+    let stalled: @Sendable () throws -> String = { Thread.sleep(forTimeInterval: 10); return "" }
+    let task = Task { try await BackgroundReader.load(timeout: .seconds(30), using: stalled) }
+    let t = try await seconds {
+      try await Task.sleep(for: .milliseconds(50))
+      task.cancel()
+      await #expect(throws: CancellationError.self) { try await task.value }
+    }
+    #expect(t < 6)
+    await #expect(throws: OpenRefusal.timedOut) {
+      try await BackgroundReader.load(timeout: .milliseconds(200), using: stalled)
+    }
+  }
+
+  /// And a file loads within its limits.
+  @Test func aFileLoads() async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "good-\(UUID().uuidString).txt")
+    let text = ReferenceGames.all()[0].text
+    try Data(text.utf8).write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    #expect(try await BackgroundReader.load(url) == text)
+  }
+
   /// And a good file reads, off the main actor, as the reader reads it in place.
   @Test func aGoodFileReads() async throws {
     let text = ReferenceGames.all()[0].text

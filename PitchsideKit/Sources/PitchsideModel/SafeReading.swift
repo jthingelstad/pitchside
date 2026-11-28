@@ -107,14 +107,36 @@ public enum BackgroundReader {
     _ text: String, timeout: Duration, using reader: @escaping @Sendable (String) throws -> GameRead
   ) async throws -> GameRead {
     try FileLimits.check(text)
-    let once = Once<Result<GameRead, any Error>>()
+    return try await race(timeout: timeout) { try reader(text) }
+  }
+
+  /// A file's text within the limits (`FileLimits.text(at:)`), loaded off the main actor
+  /// inside its security scope. Cancelling, or a file provider that stalls past
+  /// `timeout`, stops the wait at once; the load itself runs on to its end.
+  public static func load(_ url: URL, timeout: Duration = FileLimits.readTimeout) async throws -> String {
+    try await load(timeout: timeout) {
+      let scoped = url.startAccessingSecurityScopedResource()
+      defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+      return try FileLimits.text(at: url)
+    }
+  }
+
+  /// The same with another loader (tests stand in a stalled one).
+  static func load(timeout: Duration, using loader: @escaping @Sendable () throws -> String) async throws -> String {
+    try await race(timeout: timeout, loader)
+  }
+
+  /// `work` on a global queue; its answer, or `.timedOut` after `timeout`, or
+  /// `CancellationError` as soon as the task is cancelled, whichever comes first.
+  private static func race<T: Sendable>(timeout: Duration, _ work: @escaping @Sendable () throws -> T) async throws -> T {
+    let once = Once<Result<T, any Error>>()
     return try await withTaskCancellationHandler {
-      try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<GameRead, any Error>) in
+      try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, any Error>) in
         once.set { continuation.resume(with: $0) }
-        // Not a serial queue: a read left running after its time is up must not hold up
-        // the next one.
+        // Not a serial queue: work left running after its time is up must not hold up
+        // the next.
         DispatchQueue.global(qos: .userInitiated).async {
-          once.finish(Result { try reader(text) })
+          once.finish(Result { try work() })
         }
         let (s, a) = timeout.components
         let seconds = Double(s) + Double(a) / 1e18

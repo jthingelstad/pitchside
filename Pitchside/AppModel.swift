@@ -210,11 +210,8 @@ final class AppModel {
   func open(url: URL) async throws -> Game {
     opening = url.lastPathComponent
     defer { opening = nil }
-    let text = try await Task.detached(priority: .userInitiated) {
-      let scoped = url.startAccessingSecurityScopedResource()
-      defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-      return try FileLimits.text(at: url)
-    }.value
+    // Cancel releases the card at once, even while a file provider is still loading.
+    let text = try await BackgroundReader.load(url)
     try Task.checkCancellation()
     let read = try await BackgroundReader.read(text)
     try Task.checkCancellation()
