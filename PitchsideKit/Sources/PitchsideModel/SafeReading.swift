@@ -126,21 +126,25 @@ public enum BackgroundReader {
     try await race(timeout: timeout, loader)
   }
 
-  /// `work` on a global queue; its answer, or `.timedOut` after `timeout`, or
+  /// Where time limits fire: a queue that only ever runs them.
+  private static let clock = DispatchQueue(label: "pitchside.reader.clock", qos: .userInitiated)
+
+  /// `work` on a queue of its own; its answer, or `.timedOut` after `timeout`, or
   /// `CancellationError` as soon as the task is cancelled, whichever comes first.
   private static func race<T: Sendable>(timeout: Duration, _ work: @escaping @Sendable () throws -> T) async throws -> T {
     let once = Once<Result<T, any Error>>()
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, any Error>) in
         once.set { continuation.resume(with: $0) }
-        // Not a serial queue: work left running after its time is up must not hold up
-        // the next.
-        DispatchQueue.global(qos: .userInitiated).async {
+        // A queue of its own for each piece of work: work left running after its time is
+        // up must not hold up the next, and a queue of its own gets a thread even when
+        // every core is busy (the global queues wait for one).
+        DispatchQueue(label: "pitchside.reader.work", qos: .userInitiated).async {
           once.finish(Result { try work() })
         }
         let (s, a) = timeout.components
         let seconds = Double(s) + Double(a) / 1e18
-        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+        clock.asyncAfter(deadline: .now() + seconds) {
           once.finish(.failure(OpenRefusal.timedOut))
         }
       }
