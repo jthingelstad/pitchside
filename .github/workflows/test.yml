@@ -3,10 +3,7 @@ name: Pitchside tests
 # The pull request check, inside the 5-minute budget. `test` is the required
 # check today: it passes when `kit` (the vendor checks and the PitchsideKit
 # tests) passed, or at once for a pull request of Markdown only at the top or
-# under docs/. The scoring journeys on a simulator are not run here: an agent
-# runs scripts/local-check.sh on the pull request's head, which posts the
-# `local-tests` status on that commit, and main's full run
-# (.github/workflows/full.yml) runs everything on GitHub after every merge.
+# under docs/. The release upload tests the scoring journeys.
 on:
   pull_request:
 
@@ -89,4 +86,4 @@ jobs:
             [ "$r" = skipped ] && [ "$DOCS" = true ] && continue
             exit 1
           done
-          if [ "$DOCS" = true ]; then echo "Docs only: nothing built or tested changed"; else echo "The vendor checks and the kit tests passed; the journeys are the local-tests status"; fi
+          if [ "$DOCS" = true ]; then echo "Docs only: nothing built or tested changed"; else echo "The vendor checks and the kit tests passed"; fi

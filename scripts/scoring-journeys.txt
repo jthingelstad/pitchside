@@ -1,5 +1,5 @@
 # The scoring journeys (PitchsideUITests/ScoringTests) the full suite runs, one a
-# line, each with the shard main's full run (.github/workflows/full.yml) gives it:
+# line, each with the shard the manual hosted run (.github/workflows/full.yml) gives it:
 # dealt by measured time on the runner (2026-11-29, 543 s in all) into three of about
 # three minutes. scripts/local-check.sh runs every one, one after another.
 1 testBrowseTurnsBesideThePitchWhileScoring

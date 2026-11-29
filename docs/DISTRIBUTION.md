@@ -126,6 +126,19 @@ group only (`testFlightInternalTestingOnly` in `Config/ExportOptions-TestFlight.
 The version is `VERSION`. The build number is the commit count, so a commit uploads
 once.
 
+Each signed upload runs the full suite once on its pushed commit before archiving
+from a detached checkout of those same bytes. It checks the archived commit, version
+and build number before export. An accepted upload posts a successful GitHub commit
+status named `release-tests` on the full SHA. The suite log, archive and upload
+receipt live under `build/testflight/<version>-<build>/attempt.*/`. If Apple accepts
+the upload but the GitHub request fails, use the status command in that attempt’s
+`upload-receipt.txt` to finish recording it without sending another build.
+
+The optional **Pitchside full** workflow takes the 40-character SHA of a recorded
+upload to repeat the suite on GitHub with the iOS 26.2 simulator. The required PR
+check stays `test`. Dry runs and unsigned archives skip the release suite. For a
+standalone check, `scripts/local-check.sh [pushed-commit]` reports locally.
+
 Before the first run in a checkout, copy Throwing Wood's two local files into
 `Config/`. They hold the same team and key. Git ignores both.
 

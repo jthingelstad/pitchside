@@ -1,7 +1,5 @@
 #!/bin/bash
-# The full suite on this Mac, for one pushed commit, posted to GitHub as the
-# `local-tests` commit status on that commit. Everything the full run on main
-# (.github/workflows/full.yml) runs, nothing dropped: the vendored engine and
+# The full suite on this Mac for one pushed commit: the vendored engine and
 # notation checks, the PitchsideKit tests, and every scoring journey in
 # scripts/scoring-journeys.txt on a simulator, one after another.
 #
@@ -9,8 +7,8 @@
 #
 # It refuses a commit no branch on origin contains, builds in a fresh git
 # worktree of exactly that commit (with pk-kubb-score at the commit's PKTAG
-# beside it, from the sibling checkout; both removed after), and posts success
-# only when every phase passed in this run. Posting is its last step.
+# beside it, from the sibling checkout; both removed after). Its exit status
+# reports whether every phase passed. testflight.sh retains the release run's log.
 #
 # The simulator: an existing device, never a new one. It refuses to start while
 # two simulators are booted, or when its device is already booted (someone
@@ -20,11 +18,10 @@
 #   LOCAL_CHECK_DEVICE    device name (default "iPhone 17") or UDID
 #   LOCAL_CHECK_OS        its iOS version (default the newest installed). The
 #                         iOS 26.2 simulator crashes in JavaScriptCore on a
-#                         macOS 27 host (AGENTS.md); main's full run keeps 26.2.
+#                         macOS 27 host (AGENTS.md); the hosted recheck uses 26.2.
 #   PK_KUBB_SCORE         the pk-kubb-score checkout (default ../pk-kubb-score)
 set -uo pipefail
 
-context=local-tests
 limit=${LOCAL_CHECK_SECONDS:-3600}
 here=$(cd "$(dirname "$0")/.." && pwd)
 device=${LOCAL_CHECK_DEVICE:-iPhone 17}
@@ -36,15 +33,12 @@ die() { say "local-check: $*"; exit 2; }
 common=$(git -C "$here" rev-parse --path-format=absolute --git-common-dir) || die "could not locate the main checkout"
 pk=${PK_KUBB_SCORE:-$(dirname "$common")/../pk-kubb-score}
 
-command -v gh >/dev/null || die "gh is needed to post the status"
 command -v timeout >/dev/null || die "timeout (coreutils) is needed"
-gh auth status >/dev/null 2>&1 || die "gh is not signed in"
 
 sha=$(git -C "$here" rev-parse --verify --quiet "${1:-HEAD}^{commit}") || die "no commit ${1:-HEAD}"
 git -C "$here" fetch --quiet --prune origin || die "could not fetch origin"
 [[ -n $(git -C "$here" for-each-ref --contains="$sha" --format="%(refname)" refs/remotes/origin/ 2>/dev/null) ]] ||
-  die "$sha is on no branch on origin: push it first, so the status lands on what others see"
-slug=$(cd "$here" && gh repo view --json nameWithOwner --jq .nameWithOwner) || die "could not name the repository"
+  die "$sha is on no branch on origin: push it first"
 xcode=$(xcodebuild -version 2>/dev/null | tr '\n' ' ' | sed -E 's/ Build version / (/; s/ $/)/')
 [[ -n $xcode ]] || die "no Xcode"
 pktag=$(git -C "$here" show "$sha:scripts/vendor-notation.sh" | sed -nE 's/^PKTAG=([^ #]+).*/\1/p')
@@ -86,11 +80,6 @@ device_ready() {
 }
 udid=$(device_ready "$device") || die "name an available, shut-down simulator with LOCAL_CHECK_DEVICE"
 
-post() { # <state> <description>
-  gh api --silent -X POST "repos/$slug/statuses/$sha" \
-    -f state="$1" -f context="$context" -f description="${2:0:140}"
-}
-
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/pitchside-local-check.XXXXXX")
 work=$tmp/pitchside
 booted_here=0
@@ -103,7 +92,6 @@ cleanup() {
 }
 interrupted() {
   cleanup
-  post failure "interrupted after $(( (SECONDS - started) / 60 ))m, $xcode"
   exit 130
 }
 trap interrupted INT TERM HUP
@@ -111,8 +99,7 @@ trap interrupted INT TERM HUP
 git -C "$here" worktree add --quiet --detach "$work" "$sha" &&
   git -C "$pk" worktree add --quiet --detach "$tmp/pk-kubb-score" "refs/tags/$pktag" ||
   { cleanup; die "could not make the worktrees"; }
-say "local-check: $slug at $sha, $xcode, device $udid, in $work"
-post pending "running on a Mac, $xcode" || say "local-check: could not post pending (going on)"
+say "local-check: Pitchside at $sha, $xcode, device $udid, in $work"
 
 result=success
 failed=""
@@ -134,7 +121,7 @@ phase() { # <name> <command...>
 }
 
 journeys=$(sed -nE 's/^[0-9]+ +(test[A-Za-z0-9_]+) *$/\1/p' "$work/scripts/scoring-journeys.txt")
-[[ -n $journeys ]] || { cleanup; post failure "no journeys in scripts/scoring-journeys.txt"; exit 1; }
+[[ -n $journeys ]] || { cleanup; die "no journeys in scripts/scoring-journeys.txt"; }
 only=()
 for t in $journeys; do only+=("-only-testing:PitchsideUITests/ScoringTests/$t"); done
 
@@ -166,10 +153,8 @@ say "== timings"
 for t in "${timings[@]}"; do say "  $t"; done
 say "  total: ${took}s"
 if [[ $result == success ]]; then
-  post success "full suite passed in $((took / 60))m$((took % 60))s, $xcode" || die "the suite passed but the status could not be posted"
-  say "local-check: posted success to $sha"
+  say "local-check: full suite passed for $sha"
   exit 0
 fi
-post failure "$failed failed, after $((took / 60))m$((took % 60))s, $xcode" || die "the suite failed and the status could not be posted"
-say "local-check: posted failure to $sha ($failed)"
+say "local-check: $failed failed for $sha"
 exit 1
