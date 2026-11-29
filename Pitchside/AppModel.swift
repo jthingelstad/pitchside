@@ -31,8 +31,6 @@ final class AppModel {
   private(set) var reads: [UUID: GameRead] = [:]
   /// Why a finished game's file was not read (too large, refused, or too slow before).
   private(set) var readProblems: [UUID: String] = [:]
-  /// The file name being opened, while Open file reads it.
-  private(set) var opening: String?
   /// The text each read is of, so a file is read again only when it changes.
   @ObservationIgnored private var readTexts: [UUID: String] = [:]
   @ObservationIgnored private let quarantine: ReadQuarantine
@@ -204,12 +202,9 @@ final class AppModel {
   }
 
   /// Opens a game file from elsewhere, off the main actor: the file within the size
-  /// limits, then the reader with a time limit (`FileLimits`). `opening` names the file
-  /// meanwhile. Cancelling the calling task stops the wait. Throws a refusal the user
-  /// can read (`words`), and keeps nothing unless the file reads.
+  /// limits, then the reader with a time limit (`FileLimits`). Cancelling stops the wait.
+  /// Throws a refusal the user can read (`words`), and keeps nothing unless the file reads.
   func open(url: URL) async throws -> Game {
-    opening = url.lastPathComponent
-    defer { opening = nil }
     // Cancel releases the card at once, even while a file provider is still loading.
     let text = try await BackgroundReader.load(url)
     try Task.checkCancellation()
