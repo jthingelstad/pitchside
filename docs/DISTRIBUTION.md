@@ -456,3 +456,5 @@ What is left, in order. Each line is one thing to do.
 11. Apple's review. On approval the version releases by itself (release type "after
     approval"). Then set `PITCHSIDE_APP_STORE_URL` in the web repo's `src/site/site.mjs`
     so throwingwood.com/pitchside shows the store badge.
+
+Throwaway line for a CI proof; this pull request is closed unmerged.
