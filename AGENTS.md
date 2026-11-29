@@ -693,8 +693,10 @@ generated team names, the rules choice).
     that commit with pk-kubb-score at its `PKTAG` beside it. It uses an existing
     simulator (`LOCAL_CHECK_DEVICE`, `LOCAL_CHECK_OS`; the newest iOS by default, as
     26.2 crashes here, above), refuses while two are booted or its device is in use,
-    and shuts down the one it booted. Its last step posts the `local-tests` commit
-    status on that SHA, success only when everything passed in that run. It is an
+    and runs the journeys on and shuts down only a device it successfully booted.
+    Its last step posts the `local-tests` commit
+    status on that SHA, success only when everything passed in that run. Verify the
+    latest `local-tests` status on the current pull request head SHA before merge. It is an
     honour-system gate, backed by `.github/workflows/full.yml`: the same suite on
     GitHub (iOS 26.2, the journeys in the file's three shards) after every push to
     main, not a required check, so a wrong local result shows soon after a merge.

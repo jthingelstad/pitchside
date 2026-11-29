@@ -27,20 +27,22 @@ set -uo pipefail
 context=local-tests
 limit=${LOCAL_CHECK_SECONDS:-3600}
 here=$(cd "$(dirname "$0")/.." && pwd)
-pk=${PK_KUBB_SCORE:-$here/../pk-kubb-score}
 device=${LOCAL_CHECK_DEVICE:-iPhone 17}
 started=$SECONDS
 
 say() { printf '%s\n' "$*" >&2; }
 die() { say "local-check: $*"; exit 2; }
 
+common=$(git -C "$here" rev-parse --path-format=absolute --git-common-dir) || die "could not locate the main checkout"
+pk=${PK_KUBB_SCORE:-$(dirname "$common")/../pk-kubb-score}
+
 command -v gh >/dev/null || die "gh is needed to post the status"
 command -v timeout >/dev/null || die "timeout (coreutils) is needed"
 gh auth status >/dev/null 2>&1 || die "gh is not signed in"
 
 sha=$(git -C "$here" rev-parse --verify --quiet "${1:-HEAD}^{commit}") || die "no commit ${1:-HEAD}"
-git -C "$here" fetch --quiet origin || die "could not fetch origin"
-[[ -n $(git -C "$here" branch -r --contains "$sha" 2>/dev/null) ]] ||
+git -C "$here" fetch --quiet --prune origin || die "could not fetch origin"
+[[ -n $(git -C "$here" for-each-ref --contains="$sha" --format="%(refname)" refs/remotes/origin/ 2>/dev/null) ]] ||
   die "$sha is on no branch on origin: push it first, so the status lands on what others see"
 slug=$(cd "$here" && gh repo view --json nameWithOwner --jq .nameWithOwner) || die "could not name the repository"
 xcode=$(xcodebuild -version 2>/dev/null | tr '\n' ' ' | sed -E 's/ Build version / (/; s/ $/)/')
@@ -51,8 +53,6 @@ git -C "$pk" fetch --quiet --tags origin 2>/dev/null
 git -C "$pk" rev-parse --verify --quiet "refs/tags/$pktag^{commit}" >/dev/null || die "no $pktag in $pk"
 
 # The device: an existing one, shut down, with two booted at most on this Mac.
-booted=$(xcrun simctl list devices booted | grep -c '(Booted)')
-(( booted < 2 )) || die "$booted simulators are booted already; wait for one to shut down"
 # From the JSON listing: a row's name holds parentheses of its own at times, so the
 # text listing is not parsed. Prints "<udid> <state>" of the device asked for.
 pick() { # <name or udid> <iOS version or empty for the newest>
@@ -74,9 +74,17 @@ for d in runtimes.get(key, []):
         print(d["udid"], d["state"]); sys.exit()
 ' "$1" "$2"
 }
-read -r udid state <<< "$(pick "$device" "${LOCAL_CHECK_OS:-}")"
-[[ -n ${udid:-} ]] || die "no $device on iOS ${LOCAL_CHECK_OS:-newest}; name an existing device with LOCAL_CHECK_DEVICE (never a new one)"
-[[ $state == Shutdown ]] || die "device $udid is $state (in use?); shut it down or name another"
+device_ready() {
+  local listing booted found state
+  listing=$(xcrun simctl list devices booted) || return 1
+  booted=$(grep -c '(Booted)' <<< "$listing")
+  if (( booted >= 2 )); then say "$booted simulators are booted already"; return 1; fi
+  read -r found state <<< "$(pick "$1" "${LOCAL_CHECK_OS:-}")"
+  if [[ -z $found ]]; then say "no $1 on iOS ${LOCAL_CHECK_OS:-newest}"; return 1; fi
+  if [[ $state != Shutdown ]]; then say "device $found is $state"; return 1; fi
+  printf '%s\n' "$found"
+}
+udid=$(device_ready "$device") || die "name an available, shut-down simulator with LOCAL_CHECK_DEVICE"
 
 post() { # <state> <description>
   gh api --silent -X POST "repos/$slug/statuses/$sha" \
@@ -114,7 +122,7 @@ phase() { # <name> <command...>
   shift
   left=$(( limit - (SECONDS - started) ))
   if (( left <= 0 )); then
-    result=failure; failed=${failed:-"$name (out of time)"}; timings+=("$name: not run"); return
+    result=failure; failed=${failed:-"$name (out of time)"}; timings+=("$name: not run"); return 1
   fi
   say ""
   say "== $name"
@@ -122,6 +130,7 @@ phase() { # <name> <command...>
   local code=$?
   timings+=("$name: $(( SECONDS - t0 ))s$( (( code )) && echo ", FAILED ($code)")")
   if (( code )); then result=failure; failed=${failed:-$name}; fi
+  return "$code"
 }
 
 journeys=$(sed -nE 's/^[0-9]+ +(test[A-Za-z0-9_]+) *$/\1/p' "$work/scripts/scoring-journeys.txt")
@@ -130,13 +139,24 @@ only=()
 for t in $journeys; do only+=("-only-testing:PitchsideUITests/ScoringTests/$t"); done
 
 phase "vendored engine" scripts/vendor-engine.sh check
-phase "vendored notation" scripts/vendor-notation.sh check
-phase "kit tests" swift test --package-path PitchsideKit
-booted_here=1 # from here cleanup shuts it down, booted or not
-phase "simulator boot" sh -c "xcrun simctl boot '$udid' && xcrun simctl bootstatus '$udid'"
-phase "scoring journeys" xcodebuild -project Pitchside.xcodeproj -scheme Pitchside \
-  -destination "id=$udid" -derivedDataPath build/dd -parallel-testing-enabled NO \
-  "${only[@]}" CODE_SIGNING_ALLOWED=NO test
+phase "vendored notation" env PK_KUBB_SCORE="$tmp/pk-kubb-score" scripts/vendor-notation.sh check
+# The reader comparison silently skips Node or an unavailable archive.
+if phase "reader prerequisites" node -e 'require("fs").readdirSync(process.argv[1])' "$tmp/pk-kubb-score/games"; then
+  phase "kit tests" swift test --package-path PitchsideKit
+fi
+if device_ready "$udid" >/dev/null; then
+  if phase "simulator boot" xcrun simctl boot "$udid"; then
+    booted_here=1
+    if phase "simulator ready" xcrun simctl bootstatus "$udid"; then
+      phase "scoring journeys" xcodebuild -project Pitchside.xcodeproj -scheme Pitchside \
+        -destination "id=$udid" -derivedDataPath build/dd -parallel-testing-enabled NO \
+        "${only[@]}" CODE_SIGNING_ALLOWED=NO test
+    fi
+  fi
+else
+  result=failure
+  failed=${failed:-"simulator unavailable"}
+fi
 
 trap - INT TERM HUP
 cleanup
@@ -150,6 +170,6 @@ if [[ $result == success ]]; then
   say "local-check: posted success to $sha"
   exit 0
 fi
-post failure "$failed failed, after $((took / 60))m$((took % 60))s, $xcode" || say "local-check: could not post the failure"
+post failure "$failed failed, after $((took / 60))m$((took % 60))s, $xcode" || die "the suite failed and the status could not be posted"
 say "local-check: posted failure to $sha ($failed)"
 exit 1
