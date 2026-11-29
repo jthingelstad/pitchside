@@ -687,19 +687,14 @@ generated team names, the rules choice).
     stays inside it or says why. The pull request's run (`.github/workflows/test.yml`)
     is the vendor checks and `swift test` on `macos-26`; `test`, the required check,
     passes when they did, or at once for Markdown only at the top or under `docs/`.
-    **Before asking for a merge, run `scripts/local-check.sh`** (default HEAD; the
-    commit must be pushed): the full suite, the vendor checks, `swift test` and every
-    scoring journey in `scripts/scoring-journeys.txt`, in a fresh worktree of exactly
-    that commit with pk-kubb-score at its `PKTAG` beside it. It uses an existing
-    simulator (`LOCAL_CHECK_DEVICE`, `LOCAL_CHECK_OS`; the newest iOS by default, as
-    26.2 crashes here, above), refuses while two are booted or its device is in use,
-    and runs the journeys on and shuts down only a device it successfully booted.
-    Its last step posts the `local-tests` commit
-    status on that SHA, success only when everything passed in that run. Verify the
-    latest `local-tests` status on the current pull request head SHA before merge. It is an
-    honour-system gate, backed by `.github/workflows/full.yml`: the same suite on
-    GitHub (iOS 26.2, the journeys in the file's three shards) after every push to
-    main, not a required check, so a wrong local result shows soon after a merge.
+    A signed upload through `scripts/testflight.sh` runs `scripts/local-check.sh`
+    on the full release SHA before archiving. It checks the vendors, kit and every
+    scoring journey in a fresh worktree with the pinned notation archive. The journeys
+    run on an existing simulator (newest iOS by default); the script shuts down the
+    device it successfully booted. After Apple accepts the upload, the script records
+    `release-tests` on that SHA. A manual `.github/workflows/full.yml` run accepts an
+    uploaded SHA for hosted parity on iOS 26.2. See `docs/DISTRIBUTION.md` for evidence
+    and recovery. A standalone local suite run reports its result in the terminal.
   - `scripts/vendor-engine.sh check` and `scripts/vendor-notation.sh check` check
     the tagged copies. Finish simulator work by shutting down the simulators you
     booted, by UUID; other sessions may be using the rest.

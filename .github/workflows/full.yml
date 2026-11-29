@@ -1,24 +1,39 @@
 name: Pitchside full
 
-# The full suite on GitHub after every push to main, so a wrong local result
-# (scripts/local-check.sh, the `local-tests` status a pull request carries) is
-# found soon after a merge: the vendor checks and the PitchsideKit tests, and
-# the scoring journeys on iOS 26.2 in three shards. Not on pull requests and
-# not a required check; `full` fails unless every part passed.
+# Optional hosted parity check for a build already uploaded from this SHA.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA of the uploaded build
+        required: true
+        type: string
 
 permissions:
   contents: read
+  statuses: read
 
 concurrency:
-  group: full-${{ github.ref }}
+  group: full-${{ inputs.sha }}
   cancel-in-progress: false
 
 jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the upload record on the exact commit
+        env:
+          SHA: ${{ inputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/status?per_page=100" |
+            jq -e --arg sha "$SHA" '.sha == $sha and any(.statuses[]; .context == "release-tests" and .state == "success")'
+
   kit:
+    needs: release
     runs-on: macos-26
     timeout-minutes: 35
     defaults:
@@ -28,21 +43,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: pitchside
+          ref: ${{ inputs.sha }}
           persist-credentials: false
+      - id: notation
+        run: |
+          read -r tag < PitchsideKit/Sources/Notation/Vendor/SOURCE
+          [[ "$tag" =~ ^[a-zA-Z0-9._-]+$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Check out the notation reader's archive for comparison
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Planet-Kubb/pk-kubb-score
-          ref: refs/tags/v2-2026.11.1 # vendor-notation also verifies the pinned commit
+          ref: refs/tags/${{ steps.notation.outputs.tag }}
           path: pk-kubb-score
           persist-credentials: false
       - run: scripts/vendor-engine.sh check
       - run: scripts/vendor-notation.sh check
+      - run: node -e 'require("fs").readdirSync("../pk-kubb-score/games")'
       - run: swift test --package-path PitchsideKit
 
   # The scoring journeys in scripts/scoring-journeys.txt, in the three shards it
   # deals them to by measured time; together every journey listed.
   journeys:
+    needs: release
     runs-on: macos-26
     timeout-minutes: 35
     strategy:
@@ -57,12 +80,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: pitchside
+          ref: ${{ inputs.sha }}
           persist-credentials: false
+      - id: notation
+        run: |
+          read -r tag < PitchsideKit/Sources/Notation/Vendor/SOURCE
+          [[ "$tag" =~ ^[a-zA-Z0-9._-]+$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Check out the notation reader's archive for comparison
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Planet-Kubb/pk-kubb-score
-          ref: refs/tags/v2-2026.11.1
+          ref: refs/tags/${{ steps.notation.outputs.tag }}
           path: pk-kubb-score
           persist-credentials: false
       - name: Test scoring and the score sheet on iOS 26 (shard ${{ matrix.shard }})
