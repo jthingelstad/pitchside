@@ -53,17 +53,29 @@ git -C "$pk" rev-parse --verify --quiet "refs/tags/$pktag^{commit}" >/dev/null |
 # The device: an existing one, shut down, with two booted at most on this Mac.
 booted=$(xcrun simctl list devices booted | grep -c '(Booted)')
 (( booted < 2 )) || die "$booted simulators are booted already; wait for one to shut down"
-if [[ $device =~ ^[0-9A-F-]{36}$ ]]; then
-  udid=$device
-else
-  runtimes=$(xcrun simctl list runtimes available | sed -nE 's/^iOS ([0-9.]+) .*/\1/p' | sort -t. -k1,1n -k2,2n)
-  os=${LOCAL_CHECK_OS:-$(tail -1 <<< "$runtimes")}
-  udid=$(xcrun simctl list devices available | awk -v os="-- iOS $os --" -v name="$device" '
-    /^-- / { inos = ($0 == os); next }
-    inos && index($0, "    " name " (") == 1 { sub(/.*\(/, ""); sub(/\).*/, ""); print; exit }')
-fi
-[[ -n ${udid:-} ]] || die "no $device on iOS ${os:-?}; name an existing device with LOCAL_CHECK_DEVICE (never a new one)"
-state=$(xcrun simctl list devices | grep -F "($udid)" | sed -nE 's/.*\((Booted|Shutdown|[A-Za-z ]+)\) *$/\1/p')
+# From the JSON listing: a row's name holds parentheses of its own at times, so the
+# text listing is not parsed. Prints "<udid> <state>" of the device asked for.
+pick() { # <name or udid> <iOS version or empty for the newest>
+  xcrun simctl list devices available -j | python3 -c '
+import json, re, sys
+want, os_ = sys.argv[1], sys.argv[2]
+runtimes = {}
+for rt, devs in json.load(sys.stdin)["devices"].items():
+    m = re.search(r"\.SimRuntime\.iOS-(\d+)-(\d+)", rt)
+    if m:
+        runtimes.setdefault((int(m[1]), int(m[2])), []).extend(devs)
+for d in (d for devs in runtimes.values() for d in devs):
+    if d["udid"] == want:
+        print(d["udid"], d["state"]); sys.exit()
+if not runtimes: sys.exit()
+key = tuple(int(x) for x in os_.split(".")[:2]) if os_ else max(runtimes)
+for d in runtimes.get(key, []):
+    if d["name"] == want:
+        print(d["udid"], d["state"]); sys.exit()
+' "$1" "$2"
+}
+read -r udid state <<< "$(pick "$device" "${LOCAL_CHECK_OS:-}")"
+[[ -n ${udid:-} ]] || die "no $device on iOS ${LOCAL_CHECK_OS:-newest}; name an existing device with LOCAL_CHECK_DEVICE (never a new one)"
 [[ $state == Shutdown ]] || die "device $udid is $state (in use?); shut it down or name another"
 
 post() { # <state> <description>
