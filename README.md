@@ -38,8 +38,9 @@ team and player names, is also in the Files app under iCloud Drive › Pitchside
 the scorer's own iCloud (On My iPhone › Kubb: Pitchside when iCloud Drive is off).
 The roster stays on the phone. Nothing is sent to us.
 
-**Open file** reads a Planet Kubb Notation file someone else scored, such as one from
-Throwing Wood. Pitchside opens files up to 256 KB whose lines are up to 8,192 characters
+Open a shared `.pkn` file in Pitchside to save it and see its score sheet. If you are
+scoring another game, tap **Done** to return to it. **Games → Open file** also accepts
+plain-text Planet Kubb Notation, including Throwing Wood’s saved `.txt` scores. Pitchside opens files up to 256 KB whose lines are up to 8,192 characters
 (the largest game in the Planet Kubb archive is under 2 KB), reads them in the
 background while an “Opening” card offers Cancel, and gives up after ten seconds. A file
 it cannot read says why once and is not kept; a saved game that once failed to read is

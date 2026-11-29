@@ -51,9 +51,20 @@ public enum FileLimits {
   /// How long the reader may take on one file.
   public static let readTimeout: Duration = .seconds(10)
 
+  /// iOS hands a shared score to this app as a local .pkn document.
+  /// The Files picker can also open the existing plain-text exports.
+  public static func acceptsHandoff(_ url: URL) -> Bool {
+    guard url.isFileURL, url.pathExtension.lowercased() == "pkn" else { return false }
+    let host = url.host()?.lowercased() ?? ""
+    return host.isEmpty || host == "localhost"
+  }
+
   /// The file's text, read no further than the cap allows. Throws an `OpenRefusal`.
   public static func text(at url: URL) throws -> String {
-    if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > maxBytes {
+    guard url.isFileURL else { throw OpenRefusal.unreadable("Choose a local game file.") }
+    let attributes = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+    guard attributes.isRegularFile == true else { throw OpenRefusal.unreadable("Choose a game file.") }
+    if let size = attributes.fileSize, size > maxBytes {
       throw OpenRefusal.tooLarge(bytes: size)
     }
     let handle = try FileHandle(forReadingFrom: url)

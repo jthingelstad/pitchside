@@ -9,10 +9,9 @@ struct HomeView: View {
   @Environment(AppModel.self) private var model
   let newGame: () -> Void
   let carryOn: (Game) -> Void
-  let openSheet: (UUID) -> Void
+  let openFile: (URL) -> Void
+  let opening: Bool
   @State private var importing = false
-  @State private var refusal: String?
-  @State private var openTask: Task<Void, Never>?
   @State private var showAllFinished = false
 
   var body: some View {
@@ -49,51 +48,9 @@ struct HomeView: View {
     .background(Color.psGround)
     .toolbar(.hidden, for: .navigationBar)
     .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .text]) { result in
-      switch result {
-      case .success(let url):
-        // Read off the main actor; the card below shows it and can stop it.
-        openTask?.cancel()
-        openTask = Task {
-          do {
-            let game = try await model.open(url: url)
-            openSheet(game.id)
-          } catch is CancellationError {
-          } catch {
-            refusal = AppModel.words(error)
-          }
-          openTask = nil
-        }
-      case .failure: break
-      }
-    }
-    .overlay(alignment: .bottom) {
-      if let name = model.opening { openingCard(name) }
+      if case .success(let url) = result { openFile(url) }
     }
     .fileDialogDefaultDirectory(model.filesFolder)
-    .alert("Not opened", isPresented: .constant(refusal != nil), presenting: refusal) { _ in
-      Button("OK") { refusal = nil }
-    } message: { Text($0) }
-  }
-
-  /// While a file is read: its name, and a way to stop waiting.
-  func openingCard(_ name: String) -> some View {
-    HStack(spacing: 12) {
-      ProgressView().accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 2) {
-        Text("Opening").font(PSFont.body(16, .bold)).foregroundStyle(Color.psText)
-        Text(name).font(PSFont.body(14)).foregroundStyle(Color.psMuted).lineLimit(1)
-      }
-      Spacer(minLength: 8)
-      Button("Cancel") { openTask?.cancel(); openTask = nil }
-        .buttonStyle(.quiet)
-        .accessibilityHint("Stops opening this file")
-    }
-    .padding(16)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .psCard()
-    .padding(16)
-    .accessibilityElement(children: .contain)
-    .accessibilityIdentifier("openingFile")
   }
 
   @ViewBuilder var fileActions: some View {
@@ -102,7 +59,7 @@ struct HomeView: View {
       .accessibilityHint("Set up teams and scoring options")
     Button { importing = true } label: { Label("Open file", systemImage: "folder") }
       .buttonStyle(.quiet)
-      .disabled(model.opening != nil)
+      .disabled(opening)
       .accessibilityHint("Open a Planet Kubb Notation text file")
   }
 

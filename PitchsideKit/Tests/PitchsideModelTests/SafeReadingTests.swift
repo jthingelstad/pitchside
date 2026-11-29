@@ -28,6 +28,48 @@ func seconds(_ body: () async throws -> Void) async rethrows -> Double {
 }
 
 @Suite struct HostileFileTests {
+  @Test func systemHandoffAcceptsOnlyLocalNotationDocuments() throws {
+    #expect(FileLimits.acceptsHandoff(URL(filePath: "/tmp/score.PKN")))
+    #expect(!FileLimits.acceptsHandoff(URL(filePath: "/tmp/score.txt")))
+    for address in ["https://example.com/score.pkn", "file://example.com/score.pkn", "pitchside://score.pkn"] {
+      let url = try #require(URL(string: address))
+      #expect(!FileLimits.acceptsHandoff(url))
+    }
+  }
+
+  @Test func aSharedNotationFileOpensAsItsOwnScoreSheet() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try GameStore(root: root)
+    let url = root.appending(path: "finished.pkn")
+    let score = """
+      [Notation "2"]
+      [Event "Throwing Wood"]
+      [Team A "Tall Cedar"]
+      [Team B "Bright Maple"]
+      [Win "Team A"]
+      [Scored by "Throwing Wood 1.3.0"]
+
+      1. 0I B B B B B K
+
+      """
+    try Data(score.utf8).write(to: url)
+    #expect(FileLimits.acceptsHandoff(url))
+    let text = try await BackgroundReader.load(url)
+    let read = try await BackgroundReader.read(text)
+    let game = try store.keep(fileText: text, named: url.lastPathComponent, read: read)
+    #expect(game.isImported)
+    #expect(game.status == .finished)
+    #expect(game.team(.A).name == "Tall Cedar")
+    #expect(store.fileText(game.id) == score)
+    #expect(store.games().map(\.id) == [game.id])
+    let directory = root.appending(path: "not-a-file.pkn")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    await #expect(throws: OpenRefusal.unreadable("Choose a game file.")) {
+      try await BackgroundReader.load(directory)
+    }
+  }
+
   /// The vendored reader, with no caps in front of it, reads the 120 KB file in
   /// linear time.
   @Test func theReaderItselfIsLinear() async throws {

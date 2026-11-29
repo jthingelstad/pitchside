@@ -122,6 +122,10 @@ struct RootView: View {
   @State private var scoring: ScoringSession?
   @State private var resumeProblem: String?
   @State private var livePitchVisible = false
+  @State private var fileTask: Task<Void, Never>?
+  @State private var openingName: String?
+  @State private var fileProblem: String?
+  @State private var importedSheet: Game?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -141,6 +145,36 @@ struct RootView: View {
       }
       if !livePitchVisible { TabBar(tab: $tab) }
     }
+    .onOpenURL { url in
+      guard FileLimits.acceptsHandoff(url) else { return }
+      openFile(url, fromOutside: true)
+    }
+    .overlay(alignment: .bottom) {
+      if let openingName {
+        HStack(spacing: 12) {
+          ProgressView().accessibilityHidden(true)
+          VStack(alignment: .leading, spacing: 2) {
+            Text("Opening").font(PSFont.body(16, .bold)).foregroundStyle(Color.psText)
+            Text(openingName).font(PSFont.body(14)).foregroundStyle(Color.psMuted).lineLimit(1)
+          }
+          Spacer(minLength: 8)
+          Button("Cancel") { fileTask?.cancel(); fileTask = nil; self.openingName = nil }
+            .buttonStyle(.quiet).accessibilityHint("Stops opening this file")
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading).psCard().padding(16)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("openingFile")
+      }
+    }
+    .sheet(item: $importedSheet) { game in
+      // A score arriving while scoring or setting up a game opens above that work.
+      NavigationStack {
+        ScoreSheetView(id: game.id, back: "Done")
+          .navigationDestination(for: Route.self) { destination($0, back: "Score sheet") }
+      }
+    }
+    .alert("Not opened", isPresented: .constant(fileProblem != nil), presenting: fileProblem) { _ in
+      Button("OK") { fileProblem = nil }
+    } message: { Text($0) }
     .onPreferenceChange(LivePitchVisible.self) { live in
       livePitchVisible = live
       if scenePhase == .active { PitchsideDelegate.showLivePitch(live) }
@@ -159,6 +193,29 @@ struct RootView: View {
     .alert("Could not reopen the game", isPresented: .constant(resumeProblem != nil)) {
       Button("OK") { resumeProblem = nil }
     } message: { Text(resumeProblem ?? "") }
+  }
+
+  private func openFile(_ url: URL, fromOutside: Bool) {
+    fileTask?.cancel()
+    openingName = url.lastPathComponent
+    fileProblem = nil
+    fileTask = Task {
+      do {
+        let game = try await model.open(url: url)
+        try Task.checkCancellation()
+        if fromOutside {
+          importedSheet = game
+        } else {
+          gamesPath.append(.sheet(game.id))
+        }
+      } catch {
+        guard !Task.isCancelled else { return }
+        fileProblem = AppModel.words(error)
+      }
+      guard !Task.isCancelled else { return }
+      openingName = nil
+      fileTask = nil
+    }
   }
 
   @ViewBuilder private var games: some View {
@@ -180,7 +237,7 @@ struct RootView: View {
         HomeView(newGame: { newGame = true }, carryOn: { game in
           do { scoring = try ScoringSession(model.scorer(for: game)) }
           catch { resumeProblem = String(describing: error) }
-        }, openSheet: { gamesPath.append(.sheet($0)) })
+        }, openFile: { openFile($0, fromOutside: false) }, opening: openingName != nil)
         .navigationDestination(for: Route.self) { destination($0, back: "Score sheet") }
       }
     }
