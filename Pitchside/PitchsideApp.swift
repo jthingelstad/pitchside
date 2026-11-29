@@ -127,6 +127,8 @@ struct RootView: View {
   @State private var fileProblem: String?
   @State private var importedSheet: Game?
 
+  private var showsLivePitch: Bool { livePitchVisible && importedSheet == nil }
+
   var body: some View {
     VStack(spacing: 0) {
       TabView(selection: $tab) {
@@ -168,20 +170,20 @@ struct RootView: View {
     .sheet(item: $importedSheet) { game in
       // A score arriving while scoring or setting up a game opens above that work.
       NavigationStack {
-        ScoreSheetView(id: game.id, back: "Done")
+        ScoreSheetView(id: game.id, back: livePitchVisible ? "live game" : tab.rawValue)
           .navigationDestination(for: Route.self) { destination($0, back: "Score sheet") }
       }
     }
     .alert("Not opened", isPresented: .constant(fileProblem != nil), presenting: fileProblem) { _ in
       Button("OK") { fileProblem = nil }
     } message: { Text($0) }
-    .onPreferenceChange(LivePitchVisible.self) { live in
-      livePitchVisible = live
-      if scenePhase == .active { PitchsideDelegate.showLivePitch(live) }
+    .onPreferenceChange(LivePitchVisible.self) { livePitchVisible = $0 }
+    .onChange(of: showsLivePitch) { _, visible in
+      if scenePhase == .active { PitchsideDelegate.showLivePitch(visible) }
     }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active {
-        PitchsideDelegate.showLivePitch(livePitchVisible)
+        PitchsideDelegate.showLivePitch(showsLivePitch)
         model.syncFiles()
       }
     }
