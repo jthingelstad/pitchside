@@ -1,23 +1,22 @@
 name: Pitchside tests
 
-# The `test` job is the required check. It needs every part below, which run side
-# by side, and passes only when every one of them passed: the vendor checks with
-# the PitchsideKit tests, and the scoring journeys on iOS 26 in three shards (each
-# shard builds the app and runs its journeys one after another on a simulator of its
-# own). A pull request that changes only Markdown at the top or under docs/ (nothing
-# built or tested reads it) runs none of them, and `test` passes. main runs them all.
+# The pull request check, inside the 5-minute budget. `test` is the required
+# check today: it passes when `kit` (the vendor checks and the PitchsideKit
+# tests) passed, or at once for a pull request of Markdown only at the top or
+# under docs/. The scoring journeys on a simulator are not run here: an agent
+# runs scripts/local-check.sh on the pull request's head, which posts the
+# `local-tests` status on that commit, and main's full run
+# (.github/workflows/full.yml) runs everything on GitHub after every merge.
 on:
   pull_request:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
   group: tests-${{ github.ref }}
-  # A newer push to a pull request supersedes its run; main's runs finish.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer push to a pull request supersedes its run.
+  cancel-in-progress: true
 
 jobs:
   changes:
@@ -71,67 +70,9 @@ jobs:
       - run: scripts/vendor-notation.sh check
       - run: swift test --package-path PitchsideKit
 
-  # The fourteen scoring journeys, split by their measured times into three shards
-  # of about three minutes each. Together they are exactly the fourteen.
-  journeys:
-    needs: [changes]
-    if: needs.changes.outputs.docs != 'true'
-    runs-on: macos-26
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - shard: 1
-            tests: >-
-              testBrowseTurnsBesideThePitchWhileScoring
-              testScoringUsesTheWholeScreenAndResumesFromGames
-              testStepThroughAnImportedGame
-              testResumeAnOlderUnfinishedGame
-          - shard: 2
-            tests: >-
-              testPinchPanAndScoreADrilledCluster
-              testOpenAReferenceGameFromAFreshInstall
-              testMiddleOfClusterSurvivesReopenAndReplay
-              testUndoRedoAcrossTurnAndNewThrow
-              testSectionsKeepDraftAndNameEditor
-          - shard: 3
-            tests: >-
-              testCorrectACompletedGameWithoutUndoingTheResult
-              testRemoveWinningThrowFromSheetAndRestoreIt
-              testPrintableScoreSheet
-              testPlaceInkastOnTheFramedHalf
-              testWholeGame
-    name: journeys (${{ matrix.shard }})
-    defaults:
-      run:
-        working-directory: pitchside
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: pitchside
-          persist-credentials: false
-      - name: Check out the notation reader's archive for comparison
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: Planet-Kubb/pk-kubb-score
-          ref: refs/tags/v2-2026.11.1
-          path: pk-kubb-score
-          persist-credentials: false
-      - name: Test scoring and the score sheet on iOS 26 (shard ${{ matrix.shard }})
-        env:
-          TESTS: ${{ matrix.tests }}
-        run: |
-          only=()
-          for t in $TESTS; do only+=("-only-testing:PitchsideUITests/ScoringTests/$t"); done
-          xcodebuild -project Pitchside.xcodeproj -scheme Pitchside \
-            -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.2' \
-            -derivedDataPath build/dd -parallel-testing-enabled NO \
-            "${only[@]}" CODE_SIGNING_ALLOWED=NO test
-
   # The required check: every part passed, or the pull request is docs only.
   test:
-    needs: [changes, kit, journeys]
+    needs: [changes, kit]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -140,13 +81,12 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           DOCS: ${{ needs.changes.outputs.docs }}
           KIT: ${{ needs.kit.result }}
-          JOURNEYS: ${{ needs.journeys.result }}
         run: |
-          echo "changes=$CHANGES docs=$DOCS kit=$KIT journeys=$JOURNEYS"
+          echo "changes=$CHANGES docs=$DOCS kit=$KIT"
           [ "$CHANGES" = success ] || exit 1
-          for r in "$KIT" "$JOURNEYS"; do
+          for r in "$KIT"; do
             [ "$r" = success ] && continue
             [ "$r" = skipped ] && [ "$DOCS" = true ] && continue
             exit 1
           done
-          if [ "$DOCS" = true ]; then echo "Docs only: nothing built or tested changed"; else echo "Every part passed"; fi
+          if [ "$DOCS" = true ]; then echo "Docs only: nothing built or tested changed"; else echo "The vendor checks and the kit tests passed; the journeys are the local-tests status"; fi
