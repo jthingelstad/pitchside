@@ -1,0 +1,92 @@
+name: Pitchside full
+
+# The full suite on GitHub after every push to main, so a wrong local result
+# (scripts/local-check.sh, the `local-tests` status a pull request carries) is
+# found soon after a merge: the vendor checks and the PitchsideKit tests, and
+# the scoring journeys on iOS 26.2 in three shards. Not on pull requests and
+# not a required check; `full` fails unless every part passed.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  kit:
+    runs-on: macos-26
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: pitchside
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: pitchside
+          persist-credentials: false
+      - name: Check out the notation reader's archive for comparison
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Planet-Kubb/pk-kubb-score
+          ref: refs/tags/v2-2026.11.1 # vendor-notation also verifies the pinned commit
+          path: pk-kubb-score
+          persist-credentials: false
+      - run: scripts/vendor-engine.sh check
+      - run: scripts/vendor-notation.sh check
+      - run: swift test --package-path PitchsideKit
+
+  # The scoring journeys in scripts/scoring-journeys.txt, in the three shards it
+  # deals them to by measured time; together every journey listed.
+  journeys:
+    runs-on: macos-26
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    name: journeys (${{ matrix.shard }})
+    defaults:
+      run:
+        working-directory: pitchside
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: pitchside
+          persist-credentials: false
+      - name: Check out the notation reader's archive for comparison
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Planet-Kubb/pk-kubb-score
+          ref: refs/tags/v2-2026.11.1
+          path: pk-kubb-score
+          persist-credentials: false
+      - name: Test scoring and the score sheet on iOS 26 (shard ${{ matrix.shard }})
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          only=()
+          tests=$(sed -nE "s/^$SHARD +(test[A-Za-z0-9_]+) *\$/\1/p" scripts/scoring-journeys.txt)
+          [ -n "$tests" ] || { echo "no journeys for shard $SHARD"; exit 1; }
+          for t in $tests; do only+=("-only-testing:PitchsideUITests/ScoringTests/$t"); done
+          xcodebuild -project Pitchside.xcodeproj -scheme Pitchside \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.2' \
+            -derivedDataPath build/dd -parallel-testing-enabled NO \
+            "${only[@]}" CODE_SIGNING_ALLOWED=NO test
+
+  full:
+    needs: [kit, journeys]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          KIT: ${{ needs.kit.result }}
+          JOURNEYS: ${{ needs.journeys.result }}
+        run: |
+          echo "kit=$KIT journeys=$JOURNEYS"
+          [ "$KIT" = success ] && [ "$JOURNEYS" = success ]

@@ -682,6 +682,22 @@ generated team names, the rules choice).
     the local iOS 27.2 simulator. Physical iOS 26.2 remains unverified. The cause
     is inferred to be the simulator on this host, not the app (docs/DISTRIBUTION.md
     "The iOS 26.2 simulator crash").
+  - **CI's budget is 5 minutes of wall clock for a pull request's run**, much less for
+    a small or docs-only one (the owner, 2026-11-29); a change that adds tests to it
+    stays inside it or says why. The pull request's run (`.github/workflows/test.yml`)
+    is the vendor checks and `swift test` on `macos-26`; `test`, the required check,
+    passes when they did, or at once for Markdown only at the top or under `docs/`.
+    **Before asking for a merge, run `scripts/local-check.sh`** (default HEAD; the
+    commit must be pushed): the full suite, the vendor checks, `swift test` and every
+    scoring journey in `scripts/scoring-journeys.txt`, in a fresh worktree of exactly
+    that commit with pk-kubb-score at its `PKTAG` beside it. It uses an existing
+    simulator (`LOCAL_CHECK_DEVICE`, `LOCAL_CHECK_OS`; the newest iOS by default, as
+    26.2 crashes here, above), refuses while two are booted or its device is in use,
+    and shuts down the one it booted. Its last step posts the `local-tests` commit
+    status on that SHA, success only when everything passed in that run. It is an
+    honour-system gate, backed by `.github/workflows/full.yml`: the same suite on
+    GitHub (iOS 26.2, the journeys in the file's three shards) after every push to
+    main, not a required check, so a wrong local result shows soon after a merge.
   - `scripts/vendor-engine.sh check` and `scripts/vendor-notation.sh check` check
     the tagged copies. Finish simulator work by shutting down the simulators you
     booted, by UUID; other sessions may be using the rest.
