@@ -1,23 +1,17 @@
 # Distribution
 
-Pitchside 1.0.0 (build 73) was submitted to App Review on 2026-11-26 at 7:34 PM Central,
-on Jamie's word ("I've run it. Submit."), and is Waiting for Review. It is set to
-release by itself once Apple approves it. This file lists what a submission needs and
-what was done. Every upload, every tester group and the App Store are Jamie's call.
+Pitchside 1.0.0 (build 73) is the first public App Store release. Jamie confirmed
+its approval and availability on 2026-11-29. The App Store is the primary download,
+and testers can continue to use the public TestFlight invitation.
+[Download Pitchside on the App Store](https://apps.apple.com/us/app/kubb-pitchside/id6838913656) · [Join the public TestFlight beta](https://testflight.apple.com/join/AeRahDVe)
 
-Updated on 2026-11-26, after the submission, and on 2026-11-28 for 1.0.1. "Ours" means
-work in this repository. "Jamie" means a step in App Store Connect or the developer
-portal.
+Jamie authorized submitting build 73 on 2026-11-26 at 7:34 PM Central with
+automatic release after approval. Uploads, tester groups and App Store submissions
+remain Jamie’s call. [First submission checklist](#submission-checklist)
 
-**What is left, in order, is the [submission checklist](#submission-checklist) at the
-end.**
+## 1.0.1 development
 
-## 1.0.1 (in a pull request, 2026-11-28; nothing uploaded)
-
-`VERSION` is `1.0.1`. 1.0.0 is in App Review, so the next build needs a higher version,
-and this one only fixes things: no new screen, no new feature, the same files. A patch says
-that. Uploading it, and when, is Jamie's call; if 1.0.0 is approved first, 1.0.1 follows it
-as an update, and if it is rejected, 1.0.1 can be the build that answers.
+`VERSION` is `1.0.1` for the update following the first public release.
 
 - **A crafted file could freeze the app.** Opening one with a long line of spaces in a
   player header kept the reader busy for seconds to minutes, and because finished games are
@@ -41,7 +35,7 @@ as an update, and if it is rejected, 1.0.1 can be the build that answers.
 >
 > Also under the hood: the latest Kubb Engine. Your games and scores are unchanged.
 
-## Where the record stands (2026-11-26, evening)
+## Submission record on 2026-11-26
 
 Read back with GET calls (`scripts/asc.swift`) and on the App Store Connect pages, after
 the writes below. Times are US Central.
@@ -73,8 +67,7 @@ the writes below. Times are US Central.
   6.9-inch iPhone set (`APP_IPHONE_67`). Apple took the mix of picture 1 (landscape) and
   the seven portrait ones: all eight processed. The 6.3-inch set, which App Store Connect
   now lists as required, says "Using Existing Assets", the 6.9-inch pictures scaled.
-- **TestFlight**: unchanged. Dev (internal) has one tester. Beta (external) has none, its
-  public link is off, and its Beta App Review details are empty.
+- At submission, Dev had one internal tester and the public Beta invitation was still off.
 
 - **Review submission**: one, with the 1.0.0 version as its only item, made and
   submitted through the API (`reviewSubmissions`, `reviewSubmissionItems`, then
@@ -152,8 +145,8 @@ Before the first run in a checkout, copy Throwing Wood's two local files into
 take. It leaves out `testFlightInternalTestingOnly`. The Dev group sees it too. A commit
 uploads once, so an external build needs a commit on main that has not been uploaded.
 
-The Beta group also needs Beta App Review details (a contact, a beta description and a
-feedback email) before its first build. The App Store does not need them.
+The public Beta group uses the TestFlight invitation linked above. Its Beta App
+Review details include a contact, a beta description and a feedback email.
 
 `scripts/asc.swift` reads the record with GET. Any other method refuses unless
 `ASC_WRITE=1` is set, and that is set only after Jamie says go.
@@ -435,13 +428,13 @@ it.
 
 ## The version
 
-`VERSION` is `1.0.1` since 2026-11-28 (above, "1.0.1"). It was `1.0.0`, named by Jamie on 2026-11-26, as Throwing Wood and its engine
+`VERSION` is `1.0.1` since 2026-11-28. It was `1.0.0`, named by Jamie on 2026-11-26, as Throwing Wood and its engine
 shipped. The record's version string was changed from "1.0" to `1.0.0` on 2026-11-26,
 so the build and the page match.
 
 ## Submission checklist
 
-What is left, in order. Each line is one thing to do.
+The first public release followed these steps.
 
 **Done on 2026-11-26** (on Jamie's go)
 
@@ -464,8 +457,6 @@ What is left, in order. Each line is one thing to do.
 10. Submitted to App Review at 7:34 PM Central, through the API, on Jamie's word. No
     iPad screenshots were asked for.
 
-**Left**
+**Confirmed on 2026-11-29**
 
-11. Apple's review. On approval the version releases by itself (release type "after
-    approval"). Then set `PITCHSIDE_APP_STORE_URL` in the web repo's `src/site/site.mjs`
-    so throwingwood.com/pitchside shows the store badge.
+11. Apple approved 1.0.0 and the app became available on the App Store.

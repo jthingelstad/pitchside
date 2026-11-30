@@ -564,8 +564,7 @@ generated team names, the rules choice).
   the same day retook the store pictures (eight, with no version line, `-PitchsideStoreShot`),
   checked the app on an iPad simulator and moved the page headers clear of iPadOS's
   window buttons (`clearsWindowControls`). Version 1.0.0, build 73, has all of it and
-  was submitted to App Review that evening on Jamie's word; it releases by itself on
-  approval (`docs/DISTRIBUTION.md`).
+  was submitted to App Review that evening on Jamie's word.
 - **Status (2026-11-28).** Version 1.0.1, not uploaded: a crafted game file could freeze
   the app (pk-kubb-score's reader and Pitchside's roster pattern took quadratic time on a
   long line). The reader is pk-kubb-score `v2-2026.11.1`, the roster is read by hand, and
@@ -574,6 +573,9 @@ generated team names, the rules choice).
   "Opening" card), and keeps `unreadable.json` so a saved file that failed, timed out or
   was being read when the app stopped is not read again on each launch. The engine moved
   from v1.1.0 to v1.5.0; record mode's files are the same bytes.
+- **Public release (confirmed 2026-11-29).** App Store 1.0.0 is build 73.
+  The public TestFlight invitation remains available for testers. See the store
+  and beta links in `docs/DISTRIBUTION.md`.
 - **Navigation and appearance.** The live pitch uses the full screen. Leaving it for Games,
   the timeline, play by play or a finished score sheet restores the section bar.
   Games, Roster and Stats are available during setup and browsing. Switching sections preserves drafts and
