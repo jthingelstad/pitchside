@@ -1,9 +1,8 @@
 # Distribution
 
 Pitchside 1.0.0 (build 73) is the first public App Store release. Jamie confirmed
-its approval and availability on 2026-11-29. The App Store is the primary download,
-and testers can continue to use the public TestFlight invitation.
-[Download Pitchside on the App Store](https://apps.apple.com/us/app/kubb-pitchside/id6838913656) · [Join the public TestFlight beta](https://testflight.apple.com/join/AeRahDVe)
+its approval and availability on 2026-11-29. The App Store is the primary download. TestFlight handles beta enrollment.
+[Download Pitchside on the App Store](https://apps.apple.com/us/app/kubb-pitchside/id6838913656) · [Public TestFlight invitation](https://testflight.apple.com/join/AeRahDVe)
 
 Jamie authorized submitting build 73 on 2026-11-26 at 7:34 PM Central with
 automatic release after approval. Uploads, tester groups and App Store submissions
@@ -145,8 +144,8 @@ Before the first run in a checkout, copy Throwing Wood's two local files into
 take. It leaves out `testFlightInternalTestingOnly`. The Dev group sees it too. A commit
 uploads once, so an external build needs a commit on main that has not been uploaded.
 
-The public Beta group uses the TestFlight invitation linked above. Its Beta App
-Review details include a contact, a beta description and a feedback email.
+The public Beta group uses the TestFlight invitation linked above. Beta App Review
+requires a contact, a beta description and a feedback email.
 
 `scripts/asc.swift` reads the record with GET. Any other method refuses unless
 `ASC_WRITE=1` is set, and that is set only after Jamie says go.
