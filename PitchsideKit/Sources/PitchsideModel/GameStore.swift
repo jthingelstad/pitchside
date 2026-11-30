@@ -85,11 +85,23 @@ public final class GameStore {
 
   /// Every game, newest first.
   public func games() -> [Game] {
-    let dirs = (try? fm.contentsOfDirectory(at: root.appending(path: "games"), includingPropertiesForKeys: nil)) ?? []
-    return dirs.compactMap { dir in
-      guard let data = try? Data(contentsOf: dir.appending(path: "game.json")) else { return nil }
-      return try? Self.decoder.decode(Game.self, from: data)
-    }.sorted { $0.created > $1.created }
+    (try? Self.scanGames(in: root).games) ?? []
+  }
+
+  /// Keep the IDs of folders whose metadata is temporarily unreadable. An enumerator
+  /// failure is a failed scan and must never be interpreted as an empty collection.
+  static func scanGames(in root: URL) throws -> (games: [Game], unreadable: Set<UUID>) {
+    let dirs = try FileManager.default.contentsOfDirectory(at: root.appending(path: "games"), includingPropertiesForKeys: nil)
+    var games: [Game] = []
+    var unreadable = Set<UUID>()
+    for dir in dirs {
+      guard let id = UUID(uuidString: dir.lastPathComponent) else { continue }
+      guard let data = try? Data(contentsOf: dir.appending(path: "game.json")),
+        let game = try? decoder.decode(Game.self, from: data), game.id == id
+      else { unreadable.insert(id); continue }
+      games.append(game)
+    }
+    return (games.sorted { $0.created > $1.created }, unreadable)
   }
 
   public func game(_ id: UUID) -> Game? {
