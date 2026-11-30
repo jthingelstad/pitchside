@@ -574,8 +574,8 @@ generated team names, the rules choice).
   was being read when the app stopped is not read again on each launch. The engine moved
   from v1.1.0 to v1.5.0; record mode's files are the same bytes.
 - **Public release (confirmed 2026-11-29).** App Store 1.0.0 is build 73.
-  The public TestFlight invitation remains available for testers. See the store
-  and beta links in `docs/DISTRIBUTION.md`.
+  The App Store listing and public TestFlight invitation are linked in
+  `docs/DISTRIBUTION.md`.
 - **Navigation and appearance.** The live pitch uses the full screen. Leaving it for Games,
   the timeline, play by play or a finished score sheet restores the section bar.
   Games, Roster and Stats are available during setup and browsing. Switching sections preserves drafts and

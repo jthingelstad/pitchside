@@ -7,7 +7,7 @@ opens the thrower's half, and the header button shows the whole pitch. Pinch to
 zoom into a drilled group and tap the individual kubb that fell. Locally scored games remember each
 standing placement for replay.
 
-[Download Pitchside on the App Store](https://apps.apple.com/us/app/kubb-pitchside/id6838913656) · [Join the public TestFlight beta](https://testflight.apple.com/join/AeRahDVe)
+[Download Pitchside on the App Store](https://apps.apple.com/us/app/kubb-pitchside/id6838913656) · [Public TestFlight invitation](https://testflight.apple.com/join/AeRahDVe)
 
 Start or resume scoring and the iPhone opens a full-screen landscape scorekeeper.
 The pitch stays on the left. On the right, each entry shows the turn, player and
