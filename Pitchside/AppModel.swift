@@ -107,17 +107,25 @@ final class AppModel {
   /// on the next launch.
   private func read(_ due: [(id: UUID, text: String)]) async {
     for (id, text) in due {
+      guard readTexts[id] == text else { continue }
       quarantine.begin(id, text: text)
       do {
         let read = try await BackgroundReader.read(text)
-        quarantine.succeeded(id)
         guard readTexts[id] == text else { continue }
+        quarantine.succeeded(id)
         reads[id] = read
         readProblems[id] = nil
+      } catch OpenRefusal.busy {
+        guard readTexts[id] == text else { continue }
+        // This file never reached the parser. Leave it eligible for the next refresh.
+        quarantine.forget(id)
+        readTexts[id] = nil
+        unread(id, why: OpenRefusal.busy.description)
       } catch {
+        guard readTexts[id] == text else { continue }
         let why = Self.words(error)
         quarantine.failed(id, text: text, why: why)
-        if readTexts[id] == text { unread(id, why: why) }
+        unread(id, why: why)
       }
     }
   }

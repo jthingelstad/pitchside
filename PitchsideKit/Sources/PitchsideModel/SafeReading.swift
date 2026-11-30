@@ -21,6 +21,7 @@ public enum OpenRefusal: Error, Equatable, CustomStringConvertible, Sendable {
   case lineTooLong(line: Int, length: Int)
   case notText
   case timedOut
+  case busy
   case unreadable(String)
 
   public var description: String {
@@ -31,6 +32,8 @@ public enum OpenRefusal: Error, Equatable, CustomStringConvertible, Sendable {
       "Line \(line) of this file is \(length.formatted()) characters long, far longer than any line of a game. Pitchside opens files whose lines are up to \(FileLimits.maxLineLength.formatted()) characters."
     case .notText:
       "This file is not text Pitchside can read."
+    case .busy:
+      "Pitchside is still opening other files. Try again in a moment."
     case .timedOut:
       "Pitchside took too long reading this file and stopped. It may not be a game of kubb."
     case .unreadable(let why):
@@ -105,6 +108,11 @@ public enum FileLimits {
 /// `NotationReader` (one JavaScriptCore context; it loads in a few milliseconds), so
 /// reads never share one across threads.
 public enum BackgroundReader {
+  // A second worker lets a healthy request proceed past one stalled request. File
+  // providers and JavaScriptCore have separate limits so neither can exhaust the other.
+  private static let loads = DispatchSemaphore(value: 2)
+  private static let parses = DispatchSemaphore(value: 2)
+
   /// The file read, or an `OpenRefusal` (`.timedOut` after `timeout`), or the reader's
   /// own refusal (`NotationError`), or `CancellationError` when the task is cancelled.
   /// A read that times out or is cancelled runs on to its end in the background, and
@@ -115,10 +123,10 @@ public enum BackgroundReader {
 
   /// The same with another reader (tests stand in a slow one).
   static func read(
-    _ text: String, timeout: Duration, using reader: @escaping @Sendable (String) throws -> GameRead
+    _ text: String, timeout: Duration, slots: DispatchSemaphore = parses, using reader: @escaping @Sendable (String) throws -> GameRead
   ) async throws -> GameRead {
     try FileLimits.check(text)
-    return try await race(timeout: timeout) { try reader(text) }
+    return try await race(timeout: timeout, slots: slots) { try reader(text) }
   }
 
   /// A file's text within the limits (`FileLimits.text(at:)`), loaded off the main actor
@@ -133,8 +141,10 @@ public enum BackgroundReader {
   }
 
   /// The same with another loader (tests stand in a stalled one).
-  static func load(timeout: Duration, using loader: @escaping @Sendable () throws -> String) async throws -> String {
-    try await race(timeout: timeout, loader)
+  static func load(
+    timeout: Duration, slots: DispatchSemaphore = loads, using loader: @escaping @Sendable () throws -> String
+  ) async throws -> String {
+    try await race(timeout: timeout, slots: slots, loader)
   }
 
   /// Where time limits fire: a queue that only ever runs them.
@@ -142,16 +152,21 @@ public enum BackgroundReader {
 
   /// `work` on a queue of its own; its answer, or `.timedOut` after `timeout`, or
   /// `CancellationError` as soon as the task is cancelled, whichever comes first.
-  private static func race<T: Sendable>(timeout: Duration, _ work: @escaping @Sendable () throws -> T) async throws -> T {
+  private static func race<T: Sendable>(
+    timeout: Duration, slots: DispatchSemaphore, _ work: @escaping @Sendable () throws -> T
+  ) async throws -> T {
     let once = Once<Result<T, any Error>>()
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, any Error>) in
         once.set { continuation.resume(with: $0) }
-        // A queue of its own for each piece of work: work left running after its time is
-        // up must not hold up the next, and a queue of its own gets a thread even when
-        // every core is busy (the global queues wait for one).
+        guard !Task.isCancelled else { once.finish(.failure(CancellationError())); return }
+        guard slots.wait(timeout: .now()) == .success else { once.finish(.failure(OpenRefusal.busy)); return }
         DispatchQueue(label: "pitchside.reader.work", qos: .userInitiated).async {
-          once.finish(Result { try work() })
+          // Cancellation and timeout end the caller's wait. Only the worker returning
+          // releases its slot, even if a provider stalls or the parser keeps running.
+          let result = Result { try work() }
+          slots.signal()
+          once.finish(result)
         }
         let (s, a) = timeout.components
         let seconds = Double(s) + Double(a) / 1e18
