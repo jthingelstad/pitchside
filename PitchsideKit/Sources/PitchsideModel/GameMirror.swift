@@ -58,6 +58,27 @@ public struct GameMirror: Sendable {
     }
   }
 
+  struct Snapshot {
+    let entries: [Entry]
+    let preserving: Set<UUID>
+
+    init(entries: [Entry], preserving: Set<UUID> = []) {
+      self.entries = entries
+      self.preserving = preserving
+    }
+
+    init(root: URL) throws {
+      let scan = try GameStore.scanGames(in: root)
+      var unreadable = scan.unreadable
+      entries = Entry.finished(scan.games) { id in
+        let url = root.appending(path: "games/\(id.uuidString)/game.txt")
+        do { return try FileLimits.text(at: url) }
+        catch { unreadable.insert(id); return nil }
+      }
+      preserving = unreadable
+    }
+  }
+
   /// What one pass did.
   public struct Report: Sendable, Equatable {
     public var place: Place.Kind?
@@ -124,7 +145,7 @@ public struct GameMirror: Sendable {
   /// place in `retiring` (the local folder once iCloud Drive has them). Never throws:
   /// what failed is in the report and is tried again on the next pass.
   @discardableResult
-  public func sync(_ entries: [Entry], to place: Place, retiring: [Place] = []) -> Report {
+  public func sync(_ entries: [Entry], to place: Place, retiring: [Place] = [], preserving: Set<UUID> = []) -> Report {
     var report = Report(place)
     var index = loadIndex()
     defer { saveIndex(index, &report) }
@@ -135,14 +156,14 @@ public struct GameMirror: Sendable {
       return report
     }
     var mine = index[place.scope] ?? [:]
-    let wanted = Set(entries.map(\.id))
+    let wanted = Set(entries.map(\.id)).union(preserving)
+    var confirmed = Set<UUID>()
 
     // Games deleted, or reopened by a correction.
     for (id, copy) in mine where !wanted.contains(id) {
       do {
-        try remove(place.folder.appending(path: copy.name))
+        if try remove(copy, from: place.folder) { report.removed.append(copy.name) }
         mine[id] = nil
-        report.removed.append(copy.name)
       } catch { report.problems.append("\(copy.name): \(error.localizedDescription)") }
     }
 
@@ -151,25 +172,35 @@ public struct GameMirror: Sendable {
       let base = base(entry)
       let digest = Self.digest(entry.text)
       do {
-        if let copy = mine[entry.id], copy.base == base {
-          let url = place.folder.appending(path: copy.name)
-          if copy.digest == digest && exists(url) { continue }
-          try write(entry.text, to: url)
-          mine[entry.id]?.digest = digest
-          report.written.append(copy.name)
-        } else {
-          let taken = Set(mine.filter { $0.key != entry.id }.values.map { $0.name.lowercased() })
-          let name = freeName(base, in: place.folder, taken: taken, text: entry.text)
+        let taken = Set(mine.filter { $0.key != entry.id }.values.map { $0.name.lowercased() })
+        var previous = mine[entry.id]
+        var number = 0
+        while true {
+          number += 1
+          let name: String
+          if number == 1, let previous, previous.base == base { name = previous.name }
+          else { name = number == 1 ? "\(base).txt" : "\(base) \(number).txt" }
+          guard !taken.contains(name.lowercased()) else { continue }
           let url = place.folder.appending(path: name)
-          if let old = mine[entry.id], exists(place.folder.appending(path: old.name)) {
-            try move(place.folder.appending(path: old.name), to: url)
-            report.moved.append(name)
+          if let old = previous, old.base != base {
+            switch try move(old, from: place.folder, to: url) {
+            case .occupied: continue
+            case .moved:
+              previous = Copy(name: name, base: base, digest: old.digest)
+              mine[entry.id] = previous  // The move succeeded even if updating its text fails.
+              report.moved.append(name)
+            case .unowned: previous = nil
+            }
           }
-          if !(exists(url) && (try? String(contentsOf: url, encoding: .utf8)) == entry.text) {
-            try write(entry.text, to: url)
-            report.written.append(name)
+          let expected = previous?.name == name ? previous?.digest : nil
+          switch try install(entry.text, digest: digest, at: url, expected: expected) {
+          case .occupied: continue
+          case .written: report.written.append(name)
+          case .current: break
           }
           mine[entry.id] = Copy(name: name, base: base, digest: digest)
+          confirmed.insert(entry.id)
+          break
         }
       } catch { report.problems.append("\(base): \(error.localizedDescription)") }
     }
@@ -178,11 +209,10 @@ public struct GameMirror: Sendable {
     // The other place: its copies go once this place has them.
     for other in retiring where other.scope != place.scope {
       var theirs = index[other.scope] ?? [:]
-      for (id, copy) in theirs where mine[id] != nil || !wanted.contains(id) {
+      for (id, copy) in theirs where confirmed.contains(id) || !wanted.contains(id) {
         do {
-          try remove(other.folder.appending(path: copy.name))
+          if try remove(copy, from: other.folder) { report.removed.append(copy.name) }
           theirs[id] = nil
-          report.removed.append(copy.name)
         } catch { report.problems.append("\(copy.name): \(error.localizedDescription)") }
       }
       index[other.scope] = theirs.isEmpty ? nil : theirs
@@ -190,65 +220,89 @@ public struct GameMirror: Sendable {
     return report
   }
 
-  /// `base.txt`, else `base 2.txt`, `base 3.txt`: not a name this place already gave
-  /// another game, and not a file someone else put there (another phone's game, the
-  /// scorer's own). A file with exactly this text is the same game and is adopted.
-  func freeName(_ base: String, in folder: URL, taken: Set<String>, text: String) -> String {
-    var n = 1
-    while true {
-      let name = n == 1 ? "\(base).txt" : "\(base) \(n).txt"
-      n += 1
-      if taken.contains(name.lowercased()) { continue }
-      let url = folder.appending(path: name)
-      if !exists(url) { return name }
-      if (try? String(contentsOf: url, encoding: .utf8)) == text { return name }
-    }
-  }
-
   // MARK: Files, coordinated
 
-  /// Also true for an iCloud file that is in the cloud but not on this phone.
-  func exists(_ url: URL) -> Bool {
-    let fm = FileManager.default
-    if fm.fileExists(atPath: url.path) { return true }
-    let placeholder = url.deletingLastPathComponent().appending(path: ".\(url.lastPathComponent).icloud")
-    return fm.fileExists(atPath: placeholder.path)
-  }
+  private enum Ownership { case missing, owned, occupied }
 
-  private func coordinate(_ url: URL, _ options: NSFileCoordinator.WritingOptions, _ work: (URL) throws -> Void)
-    throws
-  {
-    var failure: Error?
-    var coordinationError: NSError?
-    NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: options, error: &coordinationError) {
-      do { try work($0) } catch { failure = error }
+  /// Call only inside the coordinating accessor. An unmaterialized iCloud copy is
+  /// occupied for a new name and cannot be verified for an existing record.
+  private func ownership(at url: URL, expected: String?) throws -> Ownership {
+    let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
+    let values: URLResourceValues
+    do { values = try url.resourceValues(forKeys: keys) }
+    catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+      let placeholder = url.deletingLastPathComponent().appending(path: ".\(url.lastPathComponent).icloud")
+      if FileManager.default.fileExists(atPath: placeholder.path) {
+        if expected != nil { throw error }
+        return .occupied
+      }
+      return .missing
     }
-    if let e = coordinationError ?? failure { throw e }
+    guard let expected, values.isRegularFile == true, values.isSymbolicLink != true else { return .occupied }
+    let file = try FileHandle(forReadingFrom: url)
+    defer { try? file.close() }
+    var hash = SHA256()
+    while let data = try file.read(upToCount: 65536), !data.isEmpty { hash.update(data: data) }
+    return hash.finalize().map { String(format: "%02x", $0) }.joined() == expected ? .owned : .occupied
   }
 
-  func write(_ text: String, to url: URL) throws {
-    try coordinate(url, .forReplacing) { try Data(text.utf8).write(to: $0, options: .atomic) }
-  }
-
-  func remove(_ url: URL) throws {
-    guard exists(url) else { return }
-    try coordinate(url, .forDeleting) { try FileManager.default.removeItem(at: $0) }
-  }
-
-  func move(_ from: URL, to: URL) throws {
-    var failure: Error?
-    var coordinationError: NSError?
-    let c = NSFileCoordinator(filePresenter: nil)
-    c.coordinate(
-      writingItemAt: from, options: .forMoving, writingItemAt: to, options: .forReplacing, error: &coordinationError
-    ) { a, b in
-      do {
-        c.item(at: a, willMoveTo: b)
-        try FileManager.default.moveItem(at: a, to: b)
-        c.item(at: a, didMoveTo: b)
-      } catch { failure = error }
+  private func coordinate<T>(_ url: URL, _ work: (URL) throws -> T) throws -> T {
+    var result: Result<T, Error>?
+    var error: NSError?
+    NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &error) { at in
+      result = Result { try work(at) }
     }
-    if let e = coordinationError ?? failure { throw e }
+    if let error { throw error }
+    guard let result else { throw CocoaError(.fileWriteUnknown) }
+    return try result.get()
+  }
+
+  private enum Install { case written, current, occupied }
+
+  private func install(_ text: String, digest: String, at url: URL, expected: String?) throws -> Install {
+    try coordinate(url) { at in
+      switch try ownership(at: at, expected: expected) {
+      case .occupied: return .occupied
+      case .owned:
+        if digest == expected { return .current }
+        try Data(text.utf8).write(to: at, options: .atomic)
+      case .missing:
+        try Data(text.utf8).write(to: at, options: .withoutOverwriting)
+      }
+      return .written
+    }
+  }
+
+  private func remove(_ copy: Copy, from folder: URL) throws -> Bool {
+    try coordinate(folder.appending(path: copy.name)) { at in
+      guard try ownership(at: at, expected: copy.digest) == .owned else { return false }
+      try FileManager.default.removeItem(at: at)
+      return true
+    }
+  }
+
+  private enum Move { case moved, occupied, unowned }
+
+  private func move(_ copy: Copy, from folder: URL, to url: URL) throws -> Move {
+    var result: Result<Move, Error>?
+    var error: NSError?
+    let coordinator = NSFileCoordinator()
+    coordinator.coordinate(
+      writingItemAt: folder.appending(path: copy.name), options: .forMoving,
+      writingItemAt: url, options: [], error: &error
+    ) { from, to in
+      result = Result {
+        guard try ownership(at: to, expected: nil) == .missing else { return .occupied }
+        guard try ownership(at: from, expected: copy.digest) == .owned else { return .unowned }
+        coordinator.item(at: from, willMoveTo: to)
+        try FileManager.default.moveItem(at: from, to: to)
+        coordinator.item(at: from, didMoveTo: to)
+        return .moved
+      }
+    }
+    if let error { throw error }
+    guard let result else { throw CocoaError(.fileWriteUnknown) }
+    return try result.get()
   }
 
   // MARK: The record
@@ -290,7 +344,8 @@ public final class GameMirrorService: @unchecked Sendable {
   private let done: @Sendable (GameMirror.Report) -> Void
   private let queue = DispatchQueue(label: "com.throwingwood.pitchside.mirror", qos: .utility)
   private let lock = NSLock()
-  private var pending: [GameMirror.Entry]?
+  private typealias Source = @Sendable () throws -> GameMirror.Snapshot
+  private var pending: Source?
   private var running = false
 
   /// `cloud` finds the iCloud place or nil (it may block: it runs on the mirror's
@@ -319,8 +374,6 @@ public final class GameMirrorService: @unchecked Sendable {
 
   /// A short, stable name for the signed-in iCloud account: a digest of its archived
   /// identity token (Apple's documented way to compare accounts across launches).
-  /// Should the archive ever change, the cost is small: a copy whose text matches is
-  /// adopted rather than duplicated.
   static func account(_ token: any NSCoding & NSCopying & NSObjectProtocol) -> String {
     guard let data = try? NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: false) else {
       return "unknown"
@@ -334,8 +387,16 @@ public final class GameMirrorService: @unchecked Sendable {
   }
 
   public func update(_ entries: [GameMirror.Entry]) {
+    update { GameMirror.Snapshot(entries: entries) }
+  }
+
+  public func update(from root: URL) {
+    update { try GameMirror.Snapshot(root: root) }
+  }
+
+  private func update(_ source: @escaping Source) {
     let start: Bool = lock.withLock {
-      pending = entries
+      pending = source
       if running { return false }
       running = true
       return true
@@ -348,19 +409,21 @@ public final class GameMirrorService: @unchecked Sendable {
 
   private func drain() {
     while true {
-      let next: [GameMirror.Entry]? = lock.withLock {
+      let next: Source? = lock.withLock {
         let p = pending
         pending = nil
         if p == nil { running = false }
         return p
       }
-      guard let entries = next else { return }
+      guard let source = next else { return }
       let localPlace = GameMirror.Place(.local, folder: local)
-      let report: GameMirror.Report
-      if let place = cloud() {
-        report = mirror.sync(entries, to: place, retiring: [localPlace])
-      } else {
-        report = mirror.sync(entries, to: localPlace)
+      let place = cloud() ?? localPlace
+      var report = GameMirror.Report(place)
+      do {
+        let snapshot = try source()
+        report = mirror.sync(snapshot.entries, to: place, retiring: [localPlace], preserving: snapshot.preserving)
+      } catch {
+        report.problems.append("Saved games could not be listed: \(error.localizedDescription)")
       }
       done(report)
     }

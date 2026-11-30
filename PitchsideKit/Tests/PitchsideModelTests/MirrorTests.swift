@@ -184,6 +184,103 @@ import Testing
     #expect(mirror.loadIndex()["icloud:first"]?[id]?.name == name)
   }
 
+  @Test(arguments: ["unchanged", "correct", "rename", "delete", "retire"])
+  func replacingAnIndexedFileInFilesKeepsTheReplacement(_ operation: String) throws {
+    let game = entry()
+    let name = try #require(mirror.sync([game], to: local).written.first)
+    let original = local.folder.appending(path: name)
+    let moved = local.folder.appending(path: "My saved score.txt")
+    try FileManager.default.moveItem(at: original, to: moved)
+    try Data("my document".utf8).write(to: original)
+    let report: GameMirror.Report
+    switch operation {
+    case "unchanged": report = mirror.sync([game], to: local)
+    case "correct": report = mirror.sync([entry(game.id, text: "corrected")], to: local)
+    case "rename": report = mirror.sync([entry(game.id, teams: "Birches v Crowns")], to: local)
+    case "delete": report = mirror.sync([], to: local)
+    default: report = mirror.sync([game], to: cloud, retiring: [local])
+    }
+    #expect(report.problems.isEmpty)
+    #expect(read(local, name) == "my document")
+    #expect(read(local, moved.lastPathComponent) == game.text)
+    if operation == "delete" || operation == "retire" {
+      #expect(mirror.loadIndex()[local.scope]?[game.id] == nil)
+    } else {
+      let owned = try #require(mirror.loadIndex()[local.scope]?[game.id])
+      #expect(owned.name != name)
+      #expect(read(local, owned.name) == (operation == "correct" ? "corrected" : game.text))
+    }
+  }
+
+  @Test func anUnindexedIdenticalFileDoesNotBecomeOurs() throws {
+    let game = entry()
+    let name = mirror.base(game) + ".txt"
+    try FileManager.default.createDirectory(at: local.folder, withIntermediateDirectories: true)
+    try Data(game.text.utf8).write(to: local.folder.appending(path: name))
+    mirror.sync([game], to: local)
+    #expect(names(local).count == 2)
+    mirror.sync([], to: local)
+    #expect(names(local) == [name])
+  }
+
+  @Test func anUnverifiedDestinationKeepsTheRetiringCopyForRetry() throws {
+    let game = entry()
+    let name = try #require(mirror.sync([game], to: cloud).written.first)
+    mirror.sync([game], to: local)
+    let target = cloud.folder.appending(path: name)
+    let placeholder = cloud.folder.appending(path: ".\(name).icloud")
+    try FileManager.default.moveItem(at: target, to: placeholder)
+    let report = mirror.sync([game], to: cloud, retiring: [local])
+    #expect(!report.problems.isEmpty)
+    #expect(read(local, name) == game.text)
+    #expect(mirror.loadIndex()[local.scope]?[game.id] != nil)
+    try FileManager.default.moveItem(at: placeholder, to: target)
+    mirror.sync([game], to: cloud, retiring: [local])
+    #expect(names(local).isEmpty)
+  }
+
+  @Test func incompleteStoreScansKeepCopiesUntilAReopenOrDeletionIsConfirmed() throws {
+    let store = try scratch()
+    var game = try sampleGame(store)
+    game.status = .finished
+    try store.save(game)
+    try store.writeFile("finished", for: game.id)
+    let service = GameMirrorService(mirror: mirror, local: local.folder, cloud: { nil })
+    func sync() { service.update(from: store.root); service.wait() }
+    sync()
+    let name = try #require(names(local).first)
+    let games = store.root.appending(path: "games")
+    let aside = store.root.appending(path: "aside")
+    try FileManager.default.moveItem(at: games, to: aside)
+    sync()
+    #expect(read(local, name) == "finished")
+    try FileManager.default.moveItem(at: aside, to: games)
+    try Data("invalid".utf8).write(to: store.folder(game.id).appending(path: "game.json"))
+    sync()
+    #expect(read(local, name) == "finished")
+    try store.save(game)
+    try FileManager.default.removeItem(at: store.fileURL(game.id))
+    sync()
+    #expect(read(local, name) == "finished")
+    let cloudService = GameMirrorService(mirror: mirror, local: local.folder, cloud: { cloud })
+    cloudService.update(from: store.root)
+    cloudService.wait()
+    #expect(read(local, name) == "finished")
+    #expect(names(cloud).isEmpty)
+    game.status = .playing
+    try store.save(game)
+    sync()
+    #expect(names(local).isEmpty)
+    game.status = .finished
+    try store.save(game)
+    try store.writeFile("finished again", for: game.id)
+    sync()
+    #expect(read(local, name) == "finished again")
+    try store.delete(game.id)
+    sync()
+    #expect(names(local).isEmpty)
+  }
+
   @Test func aSlowOrFailingMirrorNeverHoldsUpTheJournal() throws {
     let store = try scratch()
     let game = try sampleGame(store)

@@ -141,8 +141,7 @@ final class AppModel {
   /// Brings the copies in Files up to date, off the main thread. Called after every
   /// refresh, when the app comes back to the front and when the iCloud account changes.
   func syncFiles() {
-    guard let mirror else { return }
-    mirror.update(GameMirror.Entry.finished(games) { [readTexts] in readTexts[$0] })
+    mirror?.update(from: store.root)
   }
 
   /// Every unfinished game, newest first.
