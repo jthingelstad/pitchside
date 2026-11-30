@@ -27,7 +27,8 @@ func seconds(_ body: () async throws -> Void) async rethrows -> Double {
   return Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18
 }
 
-@Suite struct HostileFileTests {
+// Several journeys use the same process-wide reader and provider slots.
+@Suite(.serialized) struct HostileFileTests {
   @Test func systemHandoffAcceptsOnlyLocalNotationDocuments() throws {
     #expect(FileLimits.acceptsHandoff(URL(filePath: "/tmp/score.PKN")))
     #expect(!FileLimits.acceptsHandoff(URL(filePath: "/tmp/score.txt")))
@@ -130,7 +131,7 @@ func seconds(_ body: () async throws -> Void) async rethrows -> Double {
     }
     // The slow reader would answer after ten seconds; the limit answers first.
     await #expect(throws: OpenRefusal.timedOut) {
-      try await BackgroundReader.read(text, timeout: .milliseconds(200), using: slow)
+      try await BackgroundReader.read(text, timeout: .milliseconds(200), slots: DispatchSemaphore(value: 1), using: slow)
     }
     #expect(OpenRefusal.timedOut.description == "Pitchside took too long reading this file and stopped. It may not be a game of kubb.")
   }
@@ -145,15 +146,57 @@ func seconds(_ body: () async throws -> Void) async rethrows -> Double {
   /// A file provider that stalls: Cancel stops the wait at once, and the clock stops it
   /// too (Codex on pull request 23).
   @Test func aStalledLoadCanBeCancelledOrTimesOut() async throws {
+    let slots = DispatchSemaphore(value: 2)
     let stalled: @Sendable () throws -> String = { Thread.sleep(forTimeInterval: 10); return "" }
-    let task = Task { try await BackgroundReader.load(timeout: .seconds(30), using: stalled) }
+    let task = Task { try await BackgroundReader.load(timeout: .seconds(30), slots: slots, using: stalled) }
     try await Task.sleep(for: .milliseconds(50))
     task.cancel()
     // Cancelled, not the stalled loader's empty text ten seconds on.
     await #expect(throws: CancellationError.self) { try await task.value }
     await #expect(throws: OpenRefusal.timedOut) {
-      try await BackgroundReader.load(timeout: .milliseconds(200), using: stalled)
+      try await BackgroundReader.load(timeout: .milliseconds(200), slots: slots, using: stalled)
     }
+  }
+
+  @Test(arguments: [true, false])
+  func aTimedOutOrCancelledWorkerKeepsItsSlotUntilItReturns(cancel: Bool) async throws {
+    let slots = DispatchSemaphore(value: 1)
+    let release = DispatchSemaphore(value: 0)
+    let started = AsyncStream<Void>.makeStream()
+    let load = Task {
+      try await BackgroundReader.load(timeout: cancel ? .seconds(30) : .milliseconds(50), slots: slots) {
+        started.continuation.yield()
+        release.wait()
+        return "late"
+      }
+    }
+    var starts = started.stream.makeAsyncIterator()
+    _ = await starts.next()
+    if cancel {
+      load.cancel()
+      await #expect(throws: CancellationError.self) { try await load.value }
+    } else {
+      await #expect(throws: OpenRefusal.timedOut) { try await load.value }
+    }
+
+    for _ in 0..<10 {
+      await #expect(throws: OpenRefusal.busy) {
+        try await BackgroundReader.load(timeout: .seconds(1), slots: slots) {
+          Issue.record("An extra loader started while the previous loader was still running")
+          return ""
+        }
+      }
+    }
+    release.signal()
+    // Once the worker returns, the very same slot can load the next file.
+    for _ in 0..<100 {
+      do {
+        let text = try await BackgroundReader.load(timeout: .seconds(1), slots: slots) { "ready" }
+        #expect(text == "ready")
+        return
+      } catch OpenRefusal.busy { try await Task.sleep(for: .milliseconds(10)) }
+    }
+    Issue.record("The loader did not release its slot")
   }
 
   /// And a file loads within its limits.
