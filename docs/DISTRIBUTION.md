@@ -8,9 +8,20 @@ Jamie authorized submitting build 73 on 2026-11-26 at 7:34 PM Central with
 automatic release after approval. Uploads, tester groups and App Store submissions
 remain Jamie’s call. [First submission checklist](#submission-checklist)
 
-## 1.0.1 development
+## 1.0.1 TestFlight
 
-`VERSION` is `1.0.1` for the update following the first public release.
+On November 29 at 10:39 PM Central, Apple received 1.0.1 build 89 from
+`018abff` for external TestFlight. The release check took 6m54s and passed
+129 kit tests, 14 simulator scoring journeys and both vendor checks.
+GitHub recorded `release-tests` on the uploaded commit.
+
+The public group still had its original invitation enabled with a limit of 100
+testers, but no builds attached. Apple had closed the 1.0.0 version to new
+Beta App Review submissions after its public release, so build 89 used 1.0.1.
+Apple accepted build 89 for Beta App Review at 10:42 PM Central. Dev could
+test the build. The public group had automatic notifications enabled, and its
+invitation still showed enrollment closed while review was pending. App Store
+1.0.0 remained available. [TestFlight build 89](https://appstoreconnect.apple.com/apps/6838913656/testflight/ios/6d2e8e6e-734c-421c-aef0-5f8f9b6013ac)
 
 - **A crafted file could freeze the app.** Opening one with a long line of spaces in a
   player header kept the reader busy for seconds to minutes, and because finished games are
@@ -20,6 +31,10 @@ remain Jamie’s call. [First submission checklist](#submission-checklist)
   1,747 bytes, its longest line 319 characters); the reader runs in the background with a
   ten-second limit and a Cancel button; and a saved file that fails is not read again on
   each launch.
+- Files and iCloud exports now check who owns an existing file before replacing,
+  moving or deleting it. An unreadable source game keeps its export. Opening a
+  shared `.pkn` document displays its score sheet, and cancelled or timed-out
+  imports share a fixed pool of file readers and notation parsers.
 - **Engine 1.5.0** (from 1.1.0). Pitchside uses record mode only, whose code and contract
   did not change between them. 1.5.0's snapshot check is for physics matches; record mode
   saves the setup and the events, not a snapshot, so every game saved by 1.0.0 opens and
