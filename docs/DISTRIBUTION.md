@@ -47,7 +47,7 @@ invitation still showed enrollment closed while review was pending. App Store
 > of kubb with a plain message, instead of stopping to read it. A file that cannot be read
 > says so once and does not slow the app down afterwards.
 >
-> Also under the hood: the latest Kubb Engine. Your games and scores are unchanged.
+> Also under the hood: a newer Kubb Engine. Your games and scores are unchanged.
 
 ## Submission record on 2026-11-26
 
