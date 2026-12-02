@@ -221,6 +221,7 @@ final class AppModel {
     readTexts[game.id] = text
     reads[game.id] = read
     refresh()
+    AppCounter.shared.count(.action(.fileImported))
     return game
   }
 
@@ -285,6 +286,7 @@ final class AppModel {
     try store.save(game)
     let scorer = try scorers.scorer(for: game, store: store)
     refresh()
+    AppCounter.shared.count(.action(.gameStarted))
     return scorer
   }
 

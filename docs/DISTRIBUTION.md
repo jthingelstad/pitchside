@@ -68,7 +68,9 @@ the writes below. Times are US Central.
   the necessary rights", age rating 4+ (Brazil shows "ALL", Korea and Vietnam "00+"),
   privacy policy URL. The App Compliance page answers No to the China mainland security
   assessment and No to AI-generated content, both Active.
-- **App Privacy**: "Data Not Collected", published.
+- **App Privacy**: "Data Not Collected", published. The anonymous counts change it: the
+  owner sets Usage Data — Product Interaction ("App Privacy worksheet") before a build
+  with them reaches the App Store.
 - **Pricing and Availability**: free ($0.00, United States base), available in all 175
   countries or regions, and in future ones. Apple silicon Mac and Apple Vision Pro are
   off. Public distribution, as it was.
@@ -114,7 +116,7 @@ What App Store Connect showed as open and did not ask for:
 | Orientations | Done | iPhone only: portrait, and landscape for the scorer. |
 | On an iPad | Checked 2026-11-26 | App Review may run it on an iPad. It works there; see "On an iPad". |
 | Accessibility | Done for submission | VoiceOver labels every piece on the pitch, the turn history and the counts. Text uses Dynamic Type. Jamie may fill in Accessibility Nutrition Labels: optional, and only claim what was checked on a phone. |
-| App Privacy | Done (published 2026-11-26) | Nothing. "Data Not Collected". |
+| App Privacy | To change (the owner) | Published 2026-11-26 as "Data Not Collected"; the anonymous counts need Usage Data — Product Interaction, Analytics, not linked, no tracking ("App Privacy worksheet"). |
 | Age rating | Done | 4+ ("Age-rating worksheet"). |
 | Price and territories | Done | Free, all 175 countries or regions. |
 | Mac and Vision Pro | Done (off) | Nothing. |
@@ -217,13 +219,21 @@ the PDF preview. All of it works.
 
 ## Data that leaves the device
 
-None goes to us. Pitchside has no network code: no URLSession, no sockets, no CloudKit
-database, no analytics or ad SDK. The JavaScript the reader runs has no network access
-either. The Games footer says so: "Games are kept on this phone. Each finished game's
-file, with its team and player names, is also in Files under iCloud Drive › Pitchside,
-in your own iCloud. The roster stays on this phone. Nothing is sent to us." (With iCloud
-Drive off it names On My iPhone › Kubb: Pitchside instead.)
+No game goes to us. Scoring stays on the phone: Pitchside has no account, no server of
+its own, no CloudKit database and no analytics or ad SDK, and the JavaScript the reader
+runs has no network access. The one request the app makes is anonymous counts of screens
+and actions (docs/ANALYTICS.md, the one list). The Games footer says so: "Games are kept
+on this phone. Each finished game's file, with its team and player names, is also in
+Files under iCloud Drive › Pitchside, in your own iCloud. The roster stays on this phone.
+No game, name or score is sent to us: only anonymous counts of the screens and buttons
+used." (With iCloud Drive off it names On My iPhone › Kubb: Pitchside instead.)
 
+- **Anonymous counts** go to Tinylytics App analytics from Release builds on devices:
+  names from a fixed list (the tabs, the live scorer, a game started, finished or shared,
+  a file opened, a PDF made), how many of each, the platform (`iOS`), the marketing
+  version and a random key made each UTC day and held in memory only. Never a team or
+  player name, an event, a place, a score, a note, a photo or a file name; nothing from a
+  Debug build, a simulator or a test.
 - **Games, notes and the roster** are files under Application Support on the phone.
 - **The iCloud Drive folder** (pull request 15): each finished game's text file is also
   copied to the person's own iCloud Drive, or to On My iPhone with iCloud Drive off. It
@@ -239,27 +249,42 @@ Drive off it names On My iPhone › Kubb: Pitchside instead.)
 
 ## App Privacy worksheet
 
-Answer **"No, we do not collect data from this app"**. App Store Connect then shows
-"Data Not Collected".
+Published 2026-11-26 as **"No, we do not collect data from this app"** ("Data Not
+Collected"). The anonymous counts change that: before the first build with them goes to
+the App Store, the owner changes the answers in App Store Connect to these.
 
-Apple's definition: data is collected when it is sent off the device "in a way that
-allows you and/or your third-party partners to access it for a period longer than
-necessary to service the transmitted request in real time." Pitchside sends nothing to
-us or to anyone working with us.
+- Data collection: **Yes, we collect data from this app**.
+- Type: **Usage Data — Product Interaction** ("app launches, taps, clicks, scrolling
+  information ... or other information about how the user interacts with the app"). No
+  other type.
+- Purpose: **Analytics** only ("Using data to evaluate user behavior, including to
+  understand the effectiveness of existing product features").
+- Linked to the user: **No**. A request carries no name, no account, no device or user
+  id, only fixed names and how many, and its key is random, made fresh each UTC day and
+  on each launch and kept nowhere (Apple: protections before collection, such as stripping
+  identifiers, keep data from being linked).
+- Used for tracking: **No**.
+
+App Store Connect then shows "Data Not Linked to You: Usage Data". Apple's optional
+disclosure does not cover these counts: they go on an ongoing basis, not in infrequent
+cases the person chooses each time. Apple's definition: data is collected when it is sent
+off the device "in a way that allows you and/or your third-party partners to access it
+for a period longer than necessary to service the transmitted request in real time."
 
 - The iCloud Drive copy goes to the person's own iCloud, which the developer cannot
   read, the same as any document app saving to iCloud Drive.
 - What the share sheet sends goes where the person chooses.
 - A reference game's link opens a public page; Pitchside sends no data with it.
 
-None of these is data we collect. No tracking. [Apple's privacy definitions](https://developer.apple.com/app-store/app-privacy-details/)
+None of these three is data we collect. No tracking. [Apple's privacy definitions](https://developer.apple.com/app-store/app-privacy-details/)
 
 Check this again if Pitchside ever adds sign-in, feedback, a server, crash reporting
-outside Apple's own, or a CloudKit database.
+outside Apple's own, a CloudKit database, or a count that is not on the list.
 
 ### Required reasons
 
-`Pitchside/PrivacyInfo.xcprivacy` says no tracking, no collected data, and one
+`Pitchside/PrivacyInfo.xcprivacy` says no tracking, one collected type (Product
+Interaction, not linked, no tracking, for Analytics: the anonymous counts) and one
 required-reason API:
 
 - **File timestamp, `C617.1`.** `GameStore.needsReplay` reads `contentModificationDate`
@@ -272,9 +297,10 @@ Checked again on 2026-11-26 against the merged code. The iCloud copy
 write and lists the folder with no file attributes: none of that is on Apple's list.
 The reference games are files inside the app, and their links go through the system.
 There is no UserDefaults or `@AppStorage`, no system boot time, no disk space and no
-keyboard list. Lua's `os.clock` and `os.time` are not on the list, and the vendored
-musl maths does no file calls. JavaScriptCore is Apple's own. The manifest stays as it
-is. [Apple's required reasons](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype)
+keyboard list (the counts' daily key is held in memory only). Lua's `os.clock` and `os.time` are not on the list, and the vendored
+musl maths does no file calls. JavaScriptCore is Apple's own. Checked again on 2026-12-02
+with the counts: `AppCounter` reads `Date` and makes a `UUID`, neither on Apple's list,
+and keeps nothing on disk. The required reasons stay as they are. [Apple's required reasons](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype)
 
 ## Age-rating worksheet
 

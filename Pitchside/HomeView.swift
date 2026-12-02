@@ -196,7 +196,8 @@ struct HomeView: View {
     case nil: "a Pitchside folder"
     }
     return "Games are kept on this phone. Each finished game's file, with its team and player names, "
-      + "is also in Files under \(folder). The roster stays on this phone. Nothing is sent to us."
+      + "is also in Files under \(folder). The roster stays on this phone. "
+      + "No game, name or score is sent to us: only anonymous counts of the screens and buttons used."
   }
 }
 
