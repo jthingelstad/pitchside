@@ -104,6 +104,35 @@ public enum FileLimits {
   }
 }
 
+/// The part of a game file a score sheet draws. SwiftUI lays a `Text` out on the main
+/// thread, in time that grows with its lines: a file of 60,000 short comment lines,
+/// inside `FileLimits`, held the sheet for about 25 seconds before it appeared. The
+/// longest game in the Planet Kubb archive has 38 lines, so a sheet draws at most
+/// `maxLines` and says how many more the file has. Sharing and the PDF keep the whole file.
+public enum SheetText {
+  public static let maxLines = 400
+
+  /// The text to draw and how many lines of the file it leaves out (0 for a real game).
+  public static func shown(_ text: String) -> (text: String, hiddenLines: Int) {
+    let scalars = text.unicodeScalars
+    var newlines = 0
+    var cut: String.UnicodeScalarView.Index?
+    var i = scalars.startIndex
+    while i != scalars.endIndex {
+      if scalars[i] == "\n" {
+        newlines += 1
+        if newlines == maxLines { cut = i }
+      }
+      i = scalars.index(after: i)
+    }
+    // A last line without a newline is a line too.
+    let lines = scalars.last == "\n" ? newlines : newlines + 1
+    guard var cut, lines > maxLines else { return (text, 0) }
+    if cut > scalars.startIndex, scalars[scalars.index(before: cut)] == "\r" { cut = scalars.index(before: cut) }
+    return (String(scalars[..<cut]), lines - maxLines)
+  }
+}
+
 /// pk-kubb-score's reader, run off the main actor. Each read makes its own
 /// `NotationReader` (one JavaScriptCore context; it loads in a few milliseconds), so
 /// reads never share one across threads.

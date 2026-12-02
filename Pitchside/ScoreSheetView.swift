@@ -79,7 +79,8 @@ struct ScoreSheetView: View {
         }
         if let problem { Text(problem).psHelp() }
         Text("Planet Kubb Notation").psKick()
-        Text(text)
+        let shown = SheetText.shown(text)
+        Text(shown.text)
           .font(PSFont.mono(14))
           .foregroundStyle(Color.psText)
           .textSelection(.enabled)
@@ -87,7 +88,10 @@ struct ScoreSheetView: View {
           .padding(14)
           .frame(maxWidth: .infinity, alignment: .leading)
           .psCard(fill: .psInside)
-          .accessibilityLabel("The game file").accessibilityValue(text)
+          .accessibilityLabel("The game file").accessibilityValue(shown.text)
+        if shown.hiddenLines > 0 {
+          Text("The first \(SheetText.maxLines) lines of the file. Share the .txt to read the other \(shown.hiddenLines).").psHelp()
+        }
         actions(game, text)
       } else {
         Text("This game is gone.").font(PSFont.body(16))

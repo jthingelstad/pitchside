@@ -96,6 +96,21 @@ func seconds(_ body: () async throws -> Void) async rethrows -> Double {
   }
 
   /// A file over 256 KB is refused by its size, without being read whole.
+  @Test func aSheetDrawsAtMostItsLineCap() {
+    let game = "[Notation \"2\"]\n\n1. B -\n"
+    #expect(SheetText.shown(game) == (game, 0))
+    let full = String(repeating: "# n\n", count: SheetText.maxLines)
+    #expect(SheetText.shown(full) == (full, 0))
+    #expect(SheetText.shown(full + "# n") == (full.dropLast().description, 1))
+    let crafted = String(repeating: "# n\n", count: 60_000)
+    let shown = SheetText.shown(crafted)
+    #expect(shown.hiddenLines == 60_000 - SheetText.maxLines)
+    #expect(shown.text.split(separator: "\n", omittingEmptySubsequences: false).count == SheetText.maxLines)
+    #expect(crafted.hasPrefix(shown.text))
+    let windows = SheetText.shown(String(repeating: "# n\r\n", count: 1_000))
+    #expect(windows == (String(repeating: "# n\r\n", count: SheetText.maxLines - 1) + "# n", 600))
+  }
+
   @Test func aLargeFileIsRefused() throws {
     let url = FileManager.default.temporaryDirectory.appending(path: "large-\(UUID().uuidString).txt")
     try Data(String(repeating: "1. 0I a:B\n", count: 60_000).utf8).write(to: url)
