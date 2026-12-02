@@ -93,6 +93,15 @@ enum AppSection: String, CaseIterable {
   case roster = "Roster"
   case stats = "Stats"
 
+  /// The tab's name in the anonymous counts (docs/ANALYTICS.md).
+  var counted: CountedScreen {
+    switch self {
+    case .games: .games
+    case .roster: .roster
+    case .stats: .stats
+    }
+  }
+
   var symbol: String {
     switch self {
     case .games: "list.bullet.rectangle"
@@ -178,6 +187,9 @@ struct RootView: View {
       Button("OK") { fileProblem = nil }
     } message: { Text($0) }
     .onPreferenceChange(LivePitchVisible.self) { livePitchVisible = $0 }
+    // anonymous counts of the tab shown and the live scorer (docs/ANALYTICS.md)
+    .onChange(of: tab, initial: true) { _, tab in AppCounter.shared.count(.screen(tab.counted)) }
+    .onChange(of: scoring != nil) { _, on in if on { AppCounter.shared.count(.screen(.scorer)) } }
     .onChange(of: showsLivePitch) { _, visible in
       if scenePhase == .active { PitchsideDelegate.showLivePitch(visible) }
     }

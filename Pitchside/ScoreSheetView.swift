@@ -46,6 +46,7 @@ struct ScoreSheetView: View {
               try ScoreSheetPDF.data(for: read, notation: text, inProgress: game.status == .playing, annotations: game.importedTurnNotes ?? [:])
                 .write(to: file, options: .atomic)
               pdf = file
+              AppCounter.shared.count(.action(.pdfExported))
             } catch { problem = "Could not create the score sheet. \(error.localizedDescription)" }
           }
           .buttonStyle(.ps)
@@ -292,6 +293,7 @@ struct ScoreSheetView: View {
       .accessibilityHint("Copies the game file's text")
       ShareLink(item: shareFile(game, text)) { Text("Share the .txt") }
         .buttonStyle(.psSolid)
+        .simultaneousGesture(TapGesture().onEnded { AppCounter.shared.count(.action(.gameShared)) })
     }
   }
 

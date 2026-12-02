@@ -88,7 +88,12 @@ struct ScorerView: View {
     .onChange(of: screen.stance) { _, spot in
       if spot != nil && screen.framing == .other { screen.framing = .active }
     }
-    .onChange(of: screen.over) { _, over in if over { close() } }
+    .onChange(of: screen.over) { _, over in
+      if over {
+        AppCounter.shared.count(.action(.gameFinished))
+        close()
+      }
+    }
   }
 
   private var region: PitchFrame.Region {

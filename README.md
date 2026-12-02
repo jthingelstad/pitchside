@@ -38,7 +38,8 @@ Each game produces a plain-text Planet Kubb Notation file, a printable PDF score
 and player stats. Games are kept on the phone. Each finished game's file, with its
 team and player names, is also in the Files app under iCloud Drive › Pitchside, in
 the scorer's own iCloud (On My iPhone › Kubb: Pitchside when iCloud Drive is off).
-The roster stays on the phone. Nothing is sent to us.
+The roster stays on the phone. No game, name or score is sent to us: only anonymous
+counts of the screens and buttons used ([docs/ANALYTICS.md](docs/ANALYTICS.md)).
 
 Open a shared `.pkn` file in Pitchside to save it and see its score sheet. If you are
 scoring another game, tap **Done** to return to it. **Games → Open file** also accepts

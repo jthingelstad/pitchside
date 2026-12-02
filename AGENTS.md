@@ -351,7 +351,11 @@ The notation file is derived; the log is kept **(inferred: a recommendation)**.
   id.
 - **Export**: the Planet Kubb Notation file (plain text, shareable) and a readable score
   sheet.
-- **Offline first, local files.** No account and no network for scoring.
+- **Offline first, local files.** No account and no network for scoring. The one request
+  the app makes is anonymous counts of screens and actions from the fixed list in
+  `docs/ANALYTICS.md` (`AppCounter`, PitchsideModel AppCounts.swift; the owner,
+  2026-12-02): never a game, a name, a score, a note or a file, and never from a Debug
+  build, a simulator or a test. A new count is a row there first.
 
 ### Ecosystem (design for these now, build later)
 
