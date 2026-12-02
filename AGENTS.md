@@ -327,9 +327,9 @@ The notation file is derived; the log is kept **(inferred: a recommendation)**.
   scorer, with no generator and no Shuffle (design review, 2026-11-24; Jamie the same day:
   "we dont have a UGC sharing issue in Pitchside"). Throwing Wood's generated-names rule
   does not apply here.
-- **Match options are Throwing Wood's switches** (design review): opening 2-4-6 or six
+- **Match options are the engine's match switches** (design review): opening 2-4-6 or six
   batons, surface grass, sand or snow, wind today off, light or strong, and who throws
-  first. The rules are U.S. National Kubb Championship Rules V4.0. There are no rules
+  first. Throwing Wood offers the opening and the wind; its surface comes with the scene. The rules are U.S. National Kubb Championship Rules V4.0. There are no rules
   presets and no Kid game: a Kid rules file is refused with a plain message.
 - **What to record: independent rows, each mapped to notation**, changeable between turns
   (design review; replaces the three capture levels):
@@ -480,8 +480,8 @@ generated team names, the rules choice).
   four choices. The minimap draws Team A as circles and Team B as squares.
 - The match header reads "Turn 4 · baton 2 of 6" over the thrower's name, with each
   team's base kubbs standing as two numbers on the team colours.
-- Throwing Wood has seven **scenes** (Park, Beach, Camping at night, Techno, Minnesota,
-  Tournament, Black & White) that reskin its controls. Its dark looks are scenes, not a
+- Throwing Wood has nine **scenes** (Park, Beach, Camping, Tournament, Court, Snow,
+  Black & White, Techno, Mars) that reskin its controls. Its dark looks are scenes, not a
   system dark mode. Contrast: 4.5:1 in the day look, 7:1 in every other scene.
 
 ### Questions the designer should decide, not inherit
@@ -565,7 +565,8 @@ generated team names, the rules choice).
   checked the app on an iPad simulator and moved the page headers clear of iPadOS's
   window buttons (`clearsWindowControls`). Version 1.0.0, build 73, has all of it and
   was submitted to App Review that evening on Jamie's word.
-- **Status (2026-11-28).** Version 1.0.1, not uploaded: a crafted game file could freeze
+- **Status (2026-11-29).** Version 1.0.1, build 89, uploaded for external
+  TestFlight and sent to Beta App Review (`docs/DISTRIBUTION.md`, "1.0.1 TestFlight"). It fixes this: a crafted game file could freeze
   the app (pk-kubb-score's reader and Pitchside's roster pattern took quadratic time on a
   long line). The reader is pk-kubb-score `v2-2026.11.1`, the roster is read by hand, and
   `PitchsideModel/SafeReading.swift` caps a file at 256 KB and a line at 8,192 characters,
