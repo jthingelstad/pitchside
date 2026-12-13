@@ -313,10 +313,21 @@ public final class ReadQuarantine {
 extension GameStore {
   /// Keeps a game file opened from elsewhere, already read (off the main actor, by
   /// `BackgroundReader`), as a finished game of its own.
-  public func keep(fileText text: String, named name: String, read: GameRead) throws -> Game {
-    let game = Self.game(from: read, origin: .file(name))
+  /// `throwingWoodTag`: the Throwing Wood game this is the sheet of, when it came from the
+  /// account.
+  public func keep(fileText text: String, named name: String, read: GameRead, throwingWoodTag: String? = nil) throws
+    -> Game
+  {
+    var game = Self.game(from: read, origin: .file(name))
+    game.throwingWoodTag = throwingWoodTag
     try writeFile(text, for: game.id)
     try save(game)
     return game
+  }
+
+  /// The game kept for a Throwing Wood game's sheet, if it was fetched before.
+  public func game(throwingWoodTag tag: String) -> Game? {
+    guard let tag = Tag.read(tag) else { return nil }
+    return games().first { $0.throwingWoodTag == tag }
   }
 }

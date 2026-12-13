@@ -82,7 +82,8 @@ public struct NameTotals: Sendable, Equatable {
   /// Totals by saved-name key over finished games and their files read.
   public static func across(_ games: [(Game, GameRead)]) -> [UUID: NameTotals] {
     var out: [UUID: NameTotals] = [:]
-    for (game, read) in games {
+    // Throwing Wood games are not real games: never in a saved name's totals.
+    for (game, read) in games where !game.isThrowingWood {
       var seen = Set<UUID>()
       for p in read.analysis.players {
         guard let key = game.playerKeys[p.id] else { continue }
