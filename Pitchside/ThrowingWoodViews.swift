@@ -144,12 +144,16 @@ struct ThrowingWoodView: View {
   }
 
   /// Throwing Wood games on this phone that the list above does not show: files opened
-  /// from the share sheet, and while signed out, sheets fetched before.
+  /// from the share sheet, and sheets fetched before whose game is not in the rows shown
+  /// (signed out, the list failed to load, or another account's).
   @ViewBuilder var files: some View {
-    let signedIn = tw.account != nil
-    let kept = model.throwingWoodFiles.filter { !signedIn || $0.throwingWoodTag == nil }
+    let shown = Set(tw.games.compactMap { Tag.read($0.tag) })
+    let kept = model.throwingWoodFiles.filter { game in
+      guard let tag = Tag.read(game.throwingWoodTag) else { return true }
+      return !shown.contains(tag)
+    }
     if !kept.isEmpty {
-      Text(signedIn ? "Opened from files" : "On this phone").psKick()
+      Text("On this phone").psKick()
       ForEach(kept) { game in
         let read = model.read(game)
         NavigationLink(value: Route.throwingWoodSheet(game.id)) {
