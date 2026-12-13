@@ -14,6 +14,8 @@ final class AppModel {
   let engineProblem: String?
   @ObservationIgnored private let reader: NotationReader?
   @ObservationIgnored let scorers: ScorerFactory
+  /// The scorer's Throwing Wood account and its games (1.1.0).
+  let throwingWood: ThrowingWoodAccountModel
 
   /// Where Files shows the finished games' copies, once the first pass has run.
   private(set) var filesPlace: GameMirror.Place.Kind?
@@ -37,7 +39,7 @@ final class AppModel {
 
   /// `mirrored`: keep a copy of each finished game where Files shows it (the real store
   /// only, never the demo's invented games).
-  init(store: GameStore, mirrored: Bool = false) {
+  init(store: GameStore, mirrored: Bool = false, throwingWood service: (any ThrowingWoodService)? = nil) {
     self.store = store
     quarantine = ReadQuarantine(root: store.root)
     let info = Bundle.main.infoDictionary ?? [:]
@@ -57,6 +59,8 @@ final class AppModel {
     reader = try? NotationReader()
     references = reader.map(Self.readReferences) ?? []
     scorers = RecordScorer.Factory(appVersion: app)
+    throwingWood = ThrowingWoodAccountModel(
+      service: service ?? ThrowingWoodClient(appVersion: app, session: KeychainSession()))
     for game in store.games() where store.needsReplay(game) {
       do { _ = try scorers.scorer(for: game, store: store) }
       catch { recoveryProblem = "Could not rebuild a saved game. \(error)" }
@@ -156,6 +160,11 @@ final class AppModel {
   var playing: [Game] { games.filter { $0.status == .playing } }
   /// Finished games, newest first.
   var finished: [Game] { games.filter { $0.status == .finished } }
+  /// Finished games played on grass: Recent games, Stats and the totals. Never a Throwing
+  /// Wood game (Jamie, 2026-12-12).
+  var realFinished: [Game] { finished.realGames }
+  /// Throwing Wood games on this phone: fetched from the account or opened from a file.
+  var throwingWoodFiles: [Game] { finished.throwingWoodGames }
 
   func game(_ id: UUID) -> Game? { games.first { $0.id == id } ?? store.game(id) ?? reference(id)?.game }
 
@@ -225,6 +234,14 @@ final class AppModel {
     return game
   }
 
+  /// A Throwing Wood game's score sheet, kept on this phone: fetched the first time, the
+  /// copy after. Nil when the game has none (its row says why).
+  func openThrowingWood(_ row: ThrowingWoodGame) async throws -> Game? {
+    let game = try await throwingWood.sheet(row, store: store)
+    if game != nil { refresh() }
+    return game
+  }
+
   func delete(_ game: Game) {
     try? store.delete(game.id)
     quarantine.forget(game.id)
@@ -257,7 +274,7 @@ final class AppModel {
 
   /// Every saved name's totals across finished games.
   func totals() -> [UUID: NameTotals] {
-    NameTotals.across(finished.compactMap { g in read(g).map { (g, $0) } })
+    NameTotals.across(realFinished.compactMap { g in read(g).map { (g, $0) } })
   }
 
   // MARK: A new game

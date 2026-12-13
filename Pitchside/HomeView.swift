@@ -28,16 +28,18 @@ struct HomeView: View {
             Text("In progress").psKick()
             ForEach(model.playing) { game in stillOnThePitch(game) }
           }
-          if model.playing.isEmpty && model.finished.isEmpty {
+          if model.playing.isEmpty && model.realFinished.isEmpty {
             // A new install: nothing of the scorer's yet, so the reference games lead.
             Text("Recent games").psKick()
             Text("Games you score or open show up here. Until then, start with real games from the Planet Kubb archive.").psHelp()
+            throwingWoodLink
             if !model.references.isEmpty {
               Text("Reference games").psKick()
               ReferenceList(entries: model.references, route: Route.sheet)
             }
           } else {
             recent
+            throwingWoodLink
             if !model.references.isEmpty { referenceLink }
           }
           footer
@@ -88,14 +90,35 @@ struct HomeView: View {
 
   /// Once the scorer has games of their own, the collection is one row under them.
   var referenceLink: some View {
-    NavigationLink(value: Route.references) {
+    sectionLink(
+      .references, symbol: "books.vertical", title: "Reference games",
+      detail: "\(model.references.count) real games from the Planet Kubb archive"
+    )
+    .accessibilityIdentifier("referenceGames")
+    .accessibilityHint("Real games to look through, read only")
+  }
+
+  /// The Throwing Wood section: games played in the game, kept apart from games on grass.
+  var throwingWoodLink: some View {
+    let tw = model.throwingWood
+    let kept = model.throwingWoodFiles.count
+    let detail =
+      if let account = tw.account { "Your games as \(account.name ?? account.tag ?? "you")" }
+      else if kept > 0 { kept == 1 ? "1 game opened from a file · sign in for all" : "\(kept) games opened from files · sign in for all" }
+      else { "Sign in to see the games you played" }
+    return sectionLink(.throwingWood, symbol: "gamecontroller", title: "Throwing Wood", detail: detail)
+      .accessibilityIdentifier("throwingWoodGames")
+      .accessibilityHint("Games played in Throwing Wood, kept apart from games on grass")
+  }
+
+  func sectionLink(_ route: Route, symbol: String, title: String, detail: String) -> some View {
+    NavigationLink(value: route) {
       HStack(spacing: 8) {
-        Image(systemName: "books.vertical").font(.system(size: 18, weight: .semibold))
+        Image(systemName: symbol).font(.system(size: 18, weight: .semibold))
           .foregroundStyle(Color.psText).accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 2) {
-          Text("Reference games").font(PSFont.body(16, .bold)).foregroundStyle(Color.psText)
-          Text("\(model.references.count) real games from the Planet Kubb archive")
-            .font(PSFont.body(14)).foregroundStyle(Color.psMuted)
+          Text(title).font(PSFont.body(16, .bold)).foregroundStyle(Color.psText)
+          Text(detail).font(PSFont.body(14)).foregroundStyle(Color.psMuted)
         }
         .multilineTextAlignment(.leading)
         Spacer(minLength: 4)
@@ -109,17 +132,15 @@ struct HomeView: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .accessibilityIdentifier("referenceGames")
-    .accessibilityHint("Real games to look through, read only")
     .padding(.top, 8)
   }
 
   @ViewBuilder var recent: some View {
     Text("Recent games").psKick()
-    if model.finished.isEmpty {
+    if model.realFinished.isEmpty {
       Text("Games you score or open show up here.").psHelp()
     }
-    ForEach(showAllFinished ? model.finished[...] : model.finished.prefix(12)) { game in
+    ForEach(showAllFinished ? model.realFinished[...] : model.realFinished.prefix(12)) { game in
       let read = model.read(game)
       NavigationLink(value: Route.sheet(game.id)) {
         HStack(spacing: 8) {
@@ -149,8 +170,8 @@ struct HomeView: View {
         Button("Delete this game", role: .destructive) { model.delete(game) }
       }
     }
-    if !showAllFinished && model.finished.count > 12 {
-      Button("Show all \(model.finished.count) games") { showAllFinished = true }
+    if !showAllFinished && model.realFinished.count > 12 {
+      Button("Show all \(model.realFinished.count) games") { showAllFinished = true }
         .buttonStyle(.quiet)
     }
   }
@@ -197,7 +218,8 @@ struct HomeView: View {
     }
     return "Games are kept on this phone. Each finished game's file, with its team and player names, "
       + "is also in Files under \(folder). The roster stays on this phone. "
-      + "No game, name or score is sent to us: only anonymous counts of the screens and buttons used."
+      + "No game, name or score is sent to us: only anonymous counts of the screens and buttons used. "
+      + "Signed in to Throwing Wood, Pitchside reads your Throwing Wood games and sends none."
   }
 }
 

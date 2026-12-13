@@ -29,7 +29,12 @@ struct PitchsideApp: App {
       store = try! GameStore.standard()
       mirrored = true
     #endif
-    _model = State(initialValue: AppModel(store: store, mirrored: mirrored))
+    var service: (any ThrowingWoodService)?
+    #if DEBUG
+      // Never production's api from a Debug build unless asked (`-PitchsideLiveAPI`).
+      if !ProcessInfo.processInfo.arguments.contains("-PitchsideLiveAPI") { service = DemoThrowingWood() }
+    #endif
+    _model = State(initialValue: AppModel(store: store, mirrored: mirrored, throwingWood: service))
   }
 
   var body: some Scene {
@@ -118,6 +123,11 @@ enum Route: Hashable {
   /// The reference games, and one of them opened from that list.
   case references
   case reference(UUID)
+  /// The Throwing Wood section and the account (1.1.0).
+  case throwingWood
+  case account
+  /// A Throwing Wood game's sheet, opened from that section (its back says so).
+  case throwingWoodSheet(UUID)
 }
 
 /// Each section keeps its navigation and unfinished work when the scorer switches tabs.
@@ -200,6 +210,7 @@ struct RootView: View {
       }
     }
     .onReceive(NotificationCenter.default.publisher(for: .NSUbiquityIdentityDidChange)) { _ in model.syncFiles() }
+    .task { await model.throwingWood.check() }
     .background(Color.psGround)
     #if DEBUG
       .onAppear(perform: openForScreenshot)
@@ -273,6 +284,8 @@ struct RootView: View {
         let spotted = model.finished.first { !$0.isImported && $0.capture.stand }
         if let g = spotted ?? model.finished.first(where: \.isImported) { gamesPath = [.sheet(g.id)] }
       case "references": gamesPath = [.references]
+      case "throwingwood": gamesPath = [.throwingWood]
+      case "account": gamesPath = [.throwingWood, .account]
       case "reference":
         if let i = args.firstIndex(of: "-PitchsideReference"), i + 1 < args.count,
           let entry = model.references.first(where: { $0.reference.file.contains(args[i + 1]) }) {
@@ -300,6 +313,9 @@ struct RootView: View {
     case .stats(let id): GameStatsView(id: id, back: back)
     case .references: ReferenceGamesView()
     case .reference(let id): ScoreSheetView(id: id, back: "Reference games")
+    case .throwingWood: ThrowingWoodView { gamesPath.append(.throwingWoodSheet($0)) }
+    case .throwingWoodSheet(let id): ScoreSheetView(id: id, back: "Throwing Wood")
+    case .account: AccountView()
     }
   }
 }
