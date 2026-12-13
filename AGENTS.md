@@ -352,11 +352,21 @@ The notation file is derived; the log is kept **(inferred: a recommendation)**.
   id.
 - **Export**: the Planet Kubb Notation file (plain text, shareable) and a readable score
   sheet.
-- **Offline first, local files.** No account and no network for scoring. The one request
-  the app makes is anonymous counts of screens and actions from the fixed list in
+- **Offline first, local files.** No account and no network for scoring. Besides the
+  optional Throwing Wood sign-in (below), the one request the app makes is anonymous counts of screens and actions from the fixed list in
   `docs/ANALYTICS.md` (`AppCounter`, PitchsideModel AppCounts.swift; the owner,
   2026-12-02): never a game, a name, a score, a note or a file, and never from a Debug
   build, a simulator or a test. A new count is a row there first.
+- **Throwing Wood games (1.1.0; Jamie, 2026-12-12).** Optional sign-in with a Throwing
+  Wood account (email and a six-digit code) in its own session slot (`app: "pitchside"`),
+  so it never signs out the Throwing Wood app on the same phone. Signed in, the Throwing
+  Wood section lists every game of the account (`GET account/games`); a tapped game
+  fetches its score sheet (`GET account/sheet`), keeps it as an opened file and opens it
+  read-only with stats and play by play. Games over a year old are list rows only.
+  Pitchside reads only: a game scored here is never sent. Throwing Wood games, fetched or
+  opened from a file whose Event header is "Throwing Wood", stay in that section and out
+  of Stats and every player's totals (`Game.isThrowingWood`, `realGames`); there is no
+  switch to count them. The share-sheet import still works for guests.
 
 ### Ecosystem (design for these now, build later)
 
@@ -570,6 +580,9 @@ generated team names, the rules choice).
   checked the app on an iPad simulator and moved the page headers clear of iPadOS's
   window buttons (`clearsWindowControls`). Version 1.0.0, build 73, has all of it and
   was submitted to App Review that evening on Jamie's word.
+- **Status (2026-12-12).** Version 1.1.0 on kubb-engine v3.0.5 (label `1.1.0 (3.0.5)`):
+  Throwing Wood sign-in and games section, Throwing Wood games kept out of stats, plus
+  the crash fix and anonymous counts already on main. Not yet uploaded.
 - **Status (2026-11-29).** Version 1.0.1, build 89, uploaded for external
   TestFlight and sent to Beta App Review (`docs/DISTRIBUTION.md`, "1.0.1 TestFlight"). It fixes this: a crafted game file could freeze
   the app (pk-kubb-score's reader and Pitchside's roster pattern took quadratic time on a
@@ -602,7 +615,12 @@ generated team names, the rules choice).
   corrections. `Demo.swift` supplies invented games for DEBUG builds.
   `PitchsideKit/` contains the Lua interpreter and musl maths, `KubbEngine`
   (kubb-engine v3.0.5), `Notation` (the pk-kubb-score v2-2026.11.1 reader running in
-  JavaScriptCore), `PitchsideModel` and `PitchsideDesign`. The Xcode UI tests live in
+  JavaScriptCore), `PitchsideModel` and `PitchsideDesign`. The Throwing Wood account is
+  `PitchsideModel/ThrowingWoodAPI.swift` (the calls behind `ThrowingWoodService`, the
+  Keychain session) and `ThrowingWoodAccountModel.swift` (sign-in, the list, the sheets);
+  its screens are `Pitchside/ThrowingWoodViews.swift`. Debug builds use
+  `DemoThrowingWood` (invented games, code 123456) unless launched with
+  `-PitchsideLiveAPI`; `-PitchsideTWSignedIn` starts it signed in. The Xcode UI tests live in
   `PitchsideUITests/`. The working reference and simulator screenshots are under
   `docs/design/`.
 - **Scorer seam.** `PitchsideModel/Scorer.swift` declares `LiveScorer` and
@@ -628,7 +646,8 @@ generated team names, the rules choice).
   A newline terminates each synced entry. The next append truncates a torn tail.
   `unreadable.json` (`ReadQuarantine`) names each saved file the reader is not to read
   again, by its sha256, until the text changes or the scorer asks to try again.
-  `game.json` keeps the game summary and `game.txt` is the engine's current notation,
+  `game.json` keeps the game summary (`throwingWoodTag` for a sheet fetched from the
+  account) and `game.txt` is the engine's current notation,
   a draft until `state.over`. Opening the app repairs stale exports from the journal.
   `GameMirror` copies each finished game scored here (not opened files) as
   `yyyy-MM-dd HHmm <A> v <B>.txt` into the iCloud container's `Documents/` (Files:
@@ -710,6 +729,11 @@ generated team names, the rules choice).
   - `scripts/vendor-engine.sh check` and `scripts/vendor-notation.sh check` check
     the tagged copies. Finish simulator work by shutting down the simulators you
     booted, by UUID; other sessions may be using the rest.
+- **The api session.** The Throwing Wood session cookie lives in the Keychain (service
+  `com.throwingwood.pitchside.account`, this device only), is sent as a Cookie header on
+  the account calls alone, and is never logged. URLSession's cookie jar is off. Any 401
+  clears it and shows signed out. Tests and the simulator never call production: tests
+  use `FakeNetwork` and `FakeService`, the app's Debug build the demo service.
 - **The engine is never edited here.** Not the vendored copy, not the kubb-engine checkout
   from here. A change to the rules, record mode or the writer is a kubb-engine pull
   request and a tag, then a sync here. The same for the notation: a pk-kubb-score pull

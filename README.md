@@ -41,6 +41,15 @@ the scorer's own iCloud (On My iPhone › Kubb: Pitchside when iCloud Drive is o
 The roster stays on the phone. No game, name or score is sent to us: only anonymous
 counts of the screens and buttons used ([docs/ANALYTICS.md](docs/ANALYTICS.md)).
 
+**Throwing Wood** (from 1.1.0) shows the games you played in Kubb: Throwing Wood. Sign
+in with your Throwing Wood account (your email and a six-digit code; signing in here
+does not sign you out of the Throwing Wood app) and every game of the account is listed
+with its date, pitch, who played and who won. Tap one to open its score sheet, stats and
+play by play, read only; games over a year old are listed without a sheet. Pitchside
+only reads: games you score here are never sent. Throwing Wood games stay in this
+section, including ones opened from a file, and never count in Stats or a player's
+totals.
+
 Open a shared `.pkn` file in Pitchside to save it and see its score sheet. If you are
 scoring another game, tap **Done** to return to it. **Games → Open file** also accepts
 plain-text Planet Kubb Notation, including Throwing Wood’s saved `.txt` scores. Pitchside opens files up to 256 KB whose lines are up to 8,192 characters
