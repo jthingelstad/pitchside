@@ -8,12 +8,20 @@ Jamie authorized submitting build 73 on 2026-11-26 at 7:34 PM Central with
 automatic release after approval. Uploads, tester groups and App Store submissions
 remain Jamie’s call. [First submission checklist](#submission-checklist)
 
-## 1.1.0 (draft, not uploaded)
+## 1.1.0 TestFlight
 
 Version 1.1.0 on kubb-engine v3.0.5, label `1.1.0 (3.0.5)` (Jamie, 2026-12-12). It
 carries the 1.0.1 crash fix and the anonymous counts, and adds an optional sign-in with a
-Throwing Wood account and a Throwing Wood section. Nothing is uploaded or submitted:
-uploads, tester groups and App Review stay Jamie's call.
+Throwing Wood account and a Throwing Wood section.
+
+Build 98 (from `1f8b5b0`) was uploaded with `--external` on 2026-12-13 at 7:10 AM Central
+on Jamie's line ("Approved: upload Pitchside 1.1.0 to TestFlight with --external for the
+Beta group"). The release check passed and recorded `release-tests`. Once Apple had
+processed it: What to Test set from the draft below, the build added to the Beta group,
+and Beta App Review submitted (`WAITING_FOR_REVIEW`). The beta review notes' line "There
+is no sign-in and no account. The app sends nothing to the developer." was replaced by
+the review note in step 3 below. The App Store submission, its App Privacy answers and
+description stay Jamie's.
 
 **What's New** (draft):
 
