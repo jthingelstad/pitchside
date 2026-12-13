@@ -24,6 +24,7 @@ import "core/pitch"
 import "core/frame"
 import "core/match"
 import "core/world"
+import "core/body"
 import "core/playback"
 import "core/autothrow"
 import "core/throwplan"
@@ -34,6 +35,7 @@ import "session/json"
 
 local match, world, playback, autothrow, plan = tw.match, tw.world, tw.playback, tw.autothrow, tw.plan
 local frame, pitch, namegen, scenes, json = tw.frame, tw.pitch, tw.namegen, tw.scenes, tw.web.json
+local body = tw.body
 local floor, max, min = math.floor, math.max, math.min
 local yield, resume, create, status = coroutine.yield, coroutine.resume, coroutine.create, coroutine.status
 
@@ -46,7 +48,7 @@ neighbours.tune = {
 	thin = 2,             -- a pose every thin / 50 s (2: 25 a second, enough for a far pitch)
 	poseScale = 1000,     -- poses and items to the millimetre (and 0.001 of a quaternion)
 	-- the levels a pitch's two teams are drawn from, by weight: most club, some beginner,
-	-- a few pro, as at an open tournament (Kid is not among them)
+	-- a few pro, as at an open tournament
 	levels = { beginner = 3, club = 5, pro = 2 },
 	players = { 3, 6 },   -- a team's size, drawn
 	maxTurns = 40,        -- a match still going at this turn is resigned
@@ -132,20 +134,25 @@ end
 local function checkpoint(kind)
 	local B = F.B
 	local now
-	if B.steps then
-		if B.done > 0 and B.used + neighbours.tune.cost[kind] > B.steps then yield("budget") end
-	else
-		now = B.clock()
-		if B.kind then learn(B.kind, now - B.last) end
-		if B.done > 0 and now + F.est[kind] * neighbours.tune.margin > B.deadline then
+	-- a pitch that waited here is resumed by a later call, perhaps after other pitches have
+	-- spent some of that call's budget: the unit is held to what is left of it again (1.7.0;
+	-- before, it ran unchecked, and a call could pass its step count by the unit's cost)
+	while true do
+		if B.steps then
+			if not (B.done > 0 and B.used + neighbours.tune.cost[kind] > B.steps) then break end
+			yield("budget")
+		else
+			now = B.clock()
+			if B.kind then learn(B.kind, now - B.last) end
+			if not (B.done > 0 and now + F.est[kind] * neighbours.tune.margin > B.deadline) then break end
 			B.kind = nil
 			yield("budget")
 			now = nil
 		end
+		B = F.B
 	end
 	-- the unit is counted against the call that runs it, in that call's own mode: a host
 	-- may pass steps on one advance and budgetMs on the next while a pitch waits here
-	B = F.B
 	if B.steps then
 		B.used, B.done = B.used + neighbours.tune.cost[kind], B.done + 1
 	else
@@ -199,7 +206,7 @@ local function itemsOf(w, side)
 	local out = {}
 	for i = 1, w.n do
 		local b = w.bodies[i]
-		if b.kind ~= "stake" then out[#out + 1] = itemOf(b, side) end
+		if b.kind ~= "stake" and not b.fixture then out[#out + 1] = itemOf(b, side) end
 	end
 	return out
 end
@@ -277,8 +284,9 @@ local function newMatch(P)
 		levels[side] = level
 	end
 	local first = (lr.next() < 0.5) and "A" or "B"
-	local m = match.new { surface = scenes.surfaceName[F.surface], first = first, teams = teams, cpu = { "A", "B" } }
+	local m = match.new { scene = F.scene, surface = scenes.surfaceName[F.surface], first = first, teams = teams, cpu = { "A", "B" } }
 	m.run = slicedRun
+	m.ground = false   -- (1.8.0) its settles on the plane too, as its throws (setUp)
 	m.raising = {}
 	for _, side in ipairs { "A", "B" } do
 		local level = levels[side]
@@ -298,12 +306,34 @@ local function newMatch(P)
 	P.paceRng = plan.rng(mix(seed, 12, key))
 end
 
+-- (1.13.4) The scene's fixtures (the Court's boards) stand on a neighbour's plane too, so
+-- a baton that would leave the court is stopped by its boards as on the player's.
+-- world.new adds them only with a pitch (`ground`), and a neighbour plays on the bare
+-- plane. Every fixture today is symmetric about the pitch's centre, so the thrower's
+-- frame and the pitch frame hold them alike; a lopsided one is turned for Team B as
+-- world.new turns it.
+local function addFixtures(w, scene, side)
+	local fixtures = scenes.groundOf(scene).obstacles
+	if not fixtures then return end
+	for _, f in ipairs(fixtures) do
+		local b = world.addBody(w, f.kind, f.id,
+			{ shape = body.BOX, hx = f.hx, hy = f.hy, hz = f.hz, mass = 1, static = true })
+		local x, y = f.x, f.y
+		if side == "B" then x, y = -x, pitch.length - y end
+		body.setPose(b, x, y, f.z, 1, 0, 0, 0)
+		b.fixture = true
+	end
+end
+
 -- The next throw set up: { s, w, items }.
 local function setUp(P)
 	checkpoint("setup")
 	local s = match.setup(P.m)
 	if not s then return nil end
-	local w = world.new { surface = s.surface or "grass", pieces = match.worldPieces(s) }
+	-- (1.8.0) the neighbouring pitches are scenery a client draws flat: they play on the
+	-- plane (ground = false), not on a pitch of their own (docs/notes/tournament.md)
+	local w = world.new { scene = P.m.scene, surface = s.surface or "grass", pieces = match.worldPieces(s), ground = false }
+	addFixtures(w, P.m.scene, s.side)
 	return { s = s, w = w, items = itemsOf(w, s.side) }
 end
 
@@ -320,7 +350,7 @@ local function recordingOf(w, pb, side)
 	for i = 1, w.n do
 		local bd = w.bodies[i]
 		local r = pb.rec[i]
-		if bd.kind ~= "stake" and r.start >= 0 then
+		if bd.kind ~= "stake" and not bd.fixture and r.start >= 0 then
 			checkpoint("body")
 			local d, ints = r.data, {}
 			local nf = #d // 7

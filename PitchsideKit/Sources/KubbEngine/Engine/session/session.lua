@@ -27,6 +27,7 @@ import "core/raising"
 import "core/frame"
 import "core/pitch"
 import "core/world"
+import "core/ground"
 import "core/quat"
 import "core/swing"
 import "core/throwplan"
@@ -36,13 +37,14 @@ import "core/notation"
 import "core/gamefile"
 import "core/scenes"
 import "core/namegen"
-import "core/togo"
 import "version"
 import "session/json"
+import "session/fnv"
 import "session/throw"
 import "pitch/lobby"
 import "session/namecheck"
-import "session/sha256"
+import "session/snapshottransfer"
+import "session/togo"
 import "session/shape"
 
 local cmatch, cards, save, autothrow, wind = tw.match, tw.cards, tw.save, tw.autothrow, tw.wind
@@ -50,7 +52,6 @@ local raising, frame, pitch, quat, swing, plan = tw.raising, tw.frame, tw.pitch,
 local camera, outcome, debris = tw.camera, tw.outcome, tw.debris
 local notation, gamefile, scenes, namegen = tw.notation, tw.gamefile, tw.scenes, tw.namegen
 local json, throw = tw.web.json, tw.web.throw
-local togo = tw.togo
 
 local fmt, upper = string.format, string.upper
 local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
@@ -135,11 +136,6 @@ end
 -- rule); and a line no rule knows is cut at a word, never inside one.
 local SHORT = {
 	{ "^.+ resigned: ", "RESIGNED" },
-	-- the Kid rules (0.15.0): the king is stood back up, and a kubb out twice is placed by
-	-- the engine, so neither may read as the standard game's ending or punishment
-	{ "^king down[^;:]*: stood back up", "KING BACK UP" },
-	{ "^out twice: stood at the fair spot", "OUT TWICE: PLACED" },
-	{ "^(%d+) out twice: stood at the fair spot", "%1 OUT TWICE: PLACED" },
 	{ "^king down early", "KING TOO EARLY: GAME OVER" }, { "^king down", "KING DOWN" }, { "^resigned", "RESIGNED" },
 	{ "^missed the king", "KING STANDS" }, { "^missed", "MISS" }, { "^helicopter", "HELICOPTER: DOESN'T COUNT" },
 	{ "^own%-half kubb hit", "OWN HALF HIT: PUT BACK" }, { "^own half hit", "OWN HALF HIT: KUBB OUT" },
@@ -151,8 +147,6 @@ local SHORT = {
 function session.short(s)
 	if not s then return nil end
 	local first = s:match("^[^;]*")
-	-- a Kid baton that only knocked the king down: the king going back up is the news
-	if first == "missed" and s:find("; king down early: stood back up", 1, true) then return "KING BACK UP" end
 	for _, r in ipairs(SHORT) do
 		if first:find(r[1]) then return (first:gsub("^.*$", function(m) return (m:gsub(r[1] .. ".*$", r[2])) end)) end
 	end
@@ -166,25 +160,6 @@ function session.short(s)
 	local up = first:upper():gsub("^%s+", ""):gsub("%s+$", "")
 	if #up > 12 then up = up:sub(1, 13):match("^(.*%S)%s") or up:match("^%S+") end
 	return (up:gsub("[%s:,]+$", ""))
-end
-
--- A Kid match's king knocked down early and stood back up (0.17.0; the ruling's
--- `kingUp`): it is no kubb down. The recording's result counted it in `down` and so
--- flagged a baton that felled only the king "1 DOWN" while the ruling was a miss. Here
--- `down` counts the kubbs only, and a baton's `flag` is theirs ("1 DOWN"), or "KING BACK
--- UP" when it felled none, as session.short says. A kubb's throw keeps no flag (its rest
--- text is its line). Output only: a recording is in no snapshot or hash.
-function session.kingUpResult(r, ruling)
-	if type(r) ~= "table" or type(ruling) ~= "table" then return end
-	local up = false
-	for _, p in ipairs(ruling.parts or {}) do if p.code == "kingUp" then up = true end end
-	if not up then return end
-	local kubbs = 0
-	for _, id in ipairs(r.toppled or {}) do if type(id) == "string" and id:match("^[ab]%d+$") then kubbs = kubbs + 1 end end
-	r.down = kubbs
-	if r.flag ~= nil and r.flag ~= "HELICOPTER" then
-		r.flag = kubbs > 0 and (kubbs .. " DOWN") or "KING BACK UP"
-	end
 end
 
 -- A throw's ruling for its recording (docs/SESSION.md "Rulings"): the words (m.text), the
@@ -222,6 +197,16 @@ local function mix(seed, purpose, n)
 	return ((seed * 0x9E3779B1) ~ (purpose * 0x85EBCA6B) ~ (n * 0xC2B2AE35)) & 0x7fffffff
 end
 session.mix = mix
+
+-- The pitch (1.8.0; world.tune.ground, on for the web and the iPhone): one a match, made
+-- from mix(seed, 21, 0), the match's scene's shape and its surface's material (core/ground),
+-- so both sides, every client, a replay and a rebuild stand on the same ground. A practice
+-- pitch is seed 0's. nil where the tune leaves the ground the plane (the core's defaults).
+session.GROUND_PURPOSE = 21
+function session.groundFor(seed, scene, surface)
+	if tw.world.tune.ground <= 0 then return nil end
+	return tw.ground.get(mix(seed or 0, session.GROUND_PURPOSE, 0), scene, surface or "grass")
+end
 
 local function rngFor(s, purpose, n)
 	return autothrow.rng(mix(s.seed, purpose, n))
@@ -294,7 +279,7 @@ local function throwProblem(a)
 	local sw = a.swing
 	if sw ~= nil then
 		if type(sw) ~= "table" then return "swing is not an object" end
-		if not (saneOr(sw.back, LAUNCH_MAX) and saneOr(sw.stop, LAUNCH_MAX)) then
+		if not (saneOr(sw.back, LAUNCH_MAX) and saneOr(sw.stop, LAUNCH_MAX) and saneOr(sw.cant, LAUNCH_MAX)) then
 			return "swing is not a number a throw can have"
 		end
 	end
@@ -309,14 +294,7 @@ local function throwProblem(a)
 end
 session.throwProblem = throwProblem
 
-local function fnv(text)
-	local h = 0x811c9dc5
-	for i = 1, #text do
-		h = ((h ~ text:byte(i)) * 0x01000193) & 0xffffffff
-	end
-	return fmt("%08x", h)
-end
-session.fnv = fnv
+session.fnv = tw.web.fnv
 
 local function viewPose(side, p)
 	if not p then return nil end
@@ -342,6 +320,13 @@ local function surfaceKey(name)
 	return name
 end
 
+-- The Minnesota scene was retired in 1.8. Its set still exists. A saved match
+-- must either run on its recorded engine or report that its scene is unavailable.
+local function checkScene(id)
+	local why = scenes.unavailable(id)
+	if why then error(why, 0) end
+end
+
 -- A scene decides (core/scenes, 0.14): options a client sets with a scene named get the
 -- scene's surface and set, the surface given if the scene allows it, else its default,
 -- and the set likewise; an id the catalogue does not have is Park ("day"). A copy of o;
@@ -351,6 +336,7 @@ end
 -- checkStart and renameStart make the match from its options as they were recorded.
 function session.sceneOptions(o)
 	if type(o) ~= "table" or o.scene == nil then return o end
+	checkScene(o.scene)
 	local c = {}
 	for k, v in pairs(o) do c[k] = v end
 	local surface = type(o.surface) == "string" and string.lower(o.surface) or nil
@@ -367,7 +353,7 @@ local function matchOptions(o)
 	out.raising = (o.raising == "auto") and "auto" or "hand"
 	local w = o.wind or "off"
 	if not wind.levels[w] then w = "off" end
-	out.wind = w
+	out.wind = scenes.get(o.scene).still and "off" or w
 	out.set = o.set or "classic"
 	out.seed = I(o.seed or 1)
 	out.first = (o.first == "B") and "B" or "A"
@@ -409,16 +395,14 @@ local function matchOptions(o)
 			if type(p) == "table" and p.cpu == true then seats = true end
 		end
 	end
-	-- the Kid rules (0.15.0, docs/notes/kid-mode.md): the Kid computer makes the match a
-	-- Kid match (the Kid rules for both sides, the Kid meter for a person); `rules = "kid"`
-	-- asks for them outright (pass and play with two children, later). Kept only for a Kid
-	-- match, so every other match has the snapshot a match always had. Since 0.17.0 a
-	-- computer player in a team is a computer too: with the Kid computer chosen it makes
-	-- the match a Kid match, and in a Kid match every computer player is the Kid computer
-	if o.rules == "kid" or (out.computer == "kid" and (#cpu > 0 or seats)) then out.rules = "kid" end
-	-- the scene, a look only (pitch/lobby.isScene): kept only when given, valid and not
-	-- "day", the default, so the start is otherwise the one a match always had. The
-	-- physics and the rules never read it
+	-- one set of rules: Kid mode, its rules, meter and computer, was removed in 2.1.1
+	-- (Jamie, 2026-12-09; docs/notes/kid-mode.md). A computer of "kid" is a level this
+	-- engine does not know and throws at club, as any other; asking for rules is refused
+	if o.rules ~= nil then
+		error("newMatch: no rules but the standard (Kid mode was removed in 2.1.1)", 0)
+	end
+	-- Keep a named scene except Park, the default. The match seed and scene
+	-- reproduce its ground, fixtures and flight law on restore.
 	if tw.shared.lobby.isScene(o.scene) and o.scene ~= tw.shared.lobby.OPTION_DEFAULTS.scene then out.scene = o.scene end
 	-- the teams: { A = { name, players = { { name, level } } }, B = ... }, 1 to 6 players each
 	local teams = {}
@@ -434,15 +418,12 @@ local function matchOptions(o)
 			if i > 6 then break end
 			if type(p) == "string" then p = { name = p } end
 			if p.cpu == true then
-				-- a computer player: Beginner, Club or Pro (absent: the match's computer level);
-				-- Kid is the match's (computer = "kid"), never one player's
+				-- a computer player: Beginner, Club or Pro (absent: the match's computer level)
 				local level = p.level
 				if level == nil then level = out.computer or autothrow.tune.level end
-				if out.rules == "kid" then
-					level = "kid"
-				elseif not session.SEAT_LEVELS[level] then
+				if not session.SEAT_LEVELS[level] then
 					error("newMatch: Team " .. side .. "'s player " .. i .. " is a computer player, whose level is "
-						.. "beginner, club or pro (the Kid computer is the match's: computer = \"kid\")", 0)
+						.. "beginner, club or pro", 0)
 				end
 				players[#players + 1] = { name = type(p.name) == "string" and p.name or nil, level = level,
 					key = p.key, cpu = true }
@@ -497,12 +478,11 @@ local function matchOptions(o)
 	end
 	out.teams = teams
 	-- the throw to go (1.4.0; core/togo, docs/SESSION.md "The throw to go"): who throws
-	-- first is thrown for before turn 1. Kept only when asked for (true or "on"), never in
-	-- a Kid match (a child's match starts at once, as it always did) and never when no
-	-- person throws a baton to go (each team's first player throws it: match.togoThrower;
+	-- first is thrown for before turn 1. Kept only when asked for (true or "on") and never
+	-- when no person throws a baton to go (each team's first player throws it: match.togoThrower;
 	-- with the computer first on both, nobody would throw and nobody watch it decided), so
 	-- every other match has the start it always had
-	if (o.togo == true or o.togo == "on") and out.rules ~= "kid" then
+	if o.togo == true or o.togo == "on" then
 		local person = false
 		for _, side in ipairs { "A", "B" } do
 			local whole = false
@@ -522,14 +502,7 @@ end
 -- the caller's start table)
 session.matchOptions = matchOptions
 
--- The meter a match's people throw on (plan.meters): the Kid meter in a Kid match, else
--- nil (plan.tune.meter, the standard one).
-function session.meterOf(opts)
-	return (opts and opts.rules == "kid") and "kid" or nil
-end
-
--- A computer player's levels (0.17.0): Kid is a match's rules, chosen with the
--- match's computer option, never one player's.
+-- A computer player's levels (0.17.0).
 session.SEAT_LEVELS = { beginner = true, club = true, pro = true }
 
 local function isCpu(s, side)
@@ -578,11 +551,25 @@ end
 local Session = {}
 Session.__index = Session
 
--- A new session. o.mode = "practice" | "match"; the rest as matchOptions
--- (match) or { surface, level, set, drill } (practice).
+-- The match's pitch (session.groundFor): from its seed, its scene and its surface, the
+-- same for every world and both views, and the same at the last throw as at the first
+-- (since 1.10.0 nothing a throw does changes it). Practice plays seed 0's.
+local function newGround(s)
+	local o = s.opts
+	return session.groundFor(s.seed or 0, o.scene, o.surface)
+end
+
+function Session:groundOf()
+	return self.ground
+end
+
+-- A new session. o.mode = "practice" | "match" (2.1.0's "kid" went with Kid mode in
+-- 2.1.1); the rest as matchOptions (match) or { surface, level, set, drill } (practice).
 function session.new(o)
 	needTune()
 	o = o or {}
+	if o.mode == "kid" then error("new: Kid mode was removed in 2.1.1", 0) end
+	checkScene(o.scene)
 	local s = setmetatable({}, Session)
 	s.kind = (o.mode == "match") and "match" or "practice"
 	s.control = { A = true, B = true, cpu = true }
@@ -594,7 +581,8 @@ function session.new(o)
 		local tl = (plan.isThrowLevel(o.throw) and o.throw ~= plan.THROW_DEFAULT) and o.throw or nil
 		s.opts = { surface = surfaceKey(o.surface), level = o.level, set = o.set or "classic",
 			scene = tw.shared.lobby.isScene(o.scene) and o.scene ~= "day" and o.scene or nil, throw = tl }
-		s.ts = throw.new { surface = s.opts.surface, level = o.level, set = s.opts.set, throwLevel = tl }
+		s.ground = newGround(s)
+		s.ts = throw.new { scene = s.opts.scene, surface = s.opts.surface, ground = s:groundOf(), level = o.level, set = s.opts.set, throwLevel = tl }
 		-- practice set up under a scene (session.sceneOptions) keeps its surface to the scene's
 		s.sceneRule = o.sceneRule and true or nil
 		s.phase = "throw"
@@ -604,7 +592,8 @@ function session.new(o)
 	end
 	s.opts = matchOptions(o)
 	s.seed = s.opts.seed
-	s.ts = throw.new { surface = s.opts.surface, set = s.opts.set, meter = session.meterOf(s.opts) }
+	s.ground = newGround(s)
+	s.ts = throw.new { scene = s.opts.scene, surface = s.opts.surface, ground = s:groundOf(), set = s.opts.set }
 	local mode = s.opts.mode or session.modeOf(s.opts)
 	local teams = {}
 	for _, side in ipairs { "A", "B" } do
@@ -615,8 +604,10 @@ function session.new(o)
 		end
 		teams[side] = { name = t.name, players = ps }
 	end
-	s.m = cmatch.new { start = s.opts.start, surface = SURFACES[s.opts.surface], opening = s.opts.opening,
+	s.m = cmatch.new { scene = s.opts.scene, start = s.opts.start, surface = SURFACES[s.opts.surface], opening = s.opts.opening,
 		teams = teams, first = s.opts.first, mode = mode, cpu = s.opts.cpu, rules = s.opts.rules }
+	s.m.ground = s.ground
+	s.m.game:setObstacles(s.m.ground and s.m.ground.obstacles)
 	s.byHand = s.opts.raising == "hand"
 	s.side, s.lastThrower = nil, nil
 	if s.opts.togo then
@@ -727,6 +718,8 @@ function Session:advance()
 	local ts = self.ts
 	-- the thrower's throw level (1.3.0), before the plan is made: the meter it is made on
 	ts.throwLevel = setup.thrower and setup.thrower.throw or nil
+	-- a person's throw: the aim offered keeps the king out of the line (throw.autoStance)
+	ts.kingGuard = (not cpuThrow(self, setup)) or nil
 	throw.prepare(ts, setup)
 	self.frameSide = setup.side -- the frame ts is in now (session/wide)
 	ts.level = setup.thrower and setup.thrower.level or nil
@@ -735,7 +728,8 @@ function Session:advance()
 	-- the wind: a direction and speed for each turn, a gust of it for each throw
 	ts.windX, ts.windY, ts.windText = 0, 0, nil
 	self.windInfo = nil
-	if (wind.levels[opts.wind] or 0) > 0 then
+	local scene = scenes.get(opts.scene)
+	if not scene.still and (wind.levels[opts.wind] or 0) > 0 then
 		local turn = m.game.turn
 		local dir, speed = wind.turn(rngFor(self, 2, turn), opts.wind)
 		local d, sp = wind.gust(rngFor(self, 3, self.throws), dir, speed)
@@ -856,6 +850,7 @@ local function plainSettled(st)
 			list[i] = { kind = "punish", id = e.id, side = e.side, pose = viewPose(e.side, e.pose),
 				others = others, king = viewPose(e.side, e.king), seat = viewSeat(e.side, e.seat) }
 		end
+		list[i].restZ = e.restZ
 	end
 	return { raised = st.raised, punished = st.punished, list = list }
 end
@@ -867,10 +862,6 @@ local function plainSetup(setup)
 		-- a kubb's place in its round (0.17.0): with `rethrow`, among the kubbs rethrown
 		n = setup.roundN or setup.n, of = setup.roundOf or setup.of, label = setup.label, kingShot = setup.kingShot or false,
 		rethrow = setup.rethrow or false, lineY = setup.lineY, forwardY = setup.forwardY, advY = setup.advY,
-		-- a Kid match (0.15.0): kid is true and kidY is the Kid line (view frame), which
-		-- every kubb and baton at a kubb is thrown from (forwardY is where the thrower
-		-- may stand up to: the Kid line, or the advantage line beyond it)
-		kid = setup.kid, kidY = setup.kidY,
 		targets = setup.targets, batonId = setup.batonId,
 		-- key: the lineup's key for the player (on the web, the pitch member it belongs to)
 		-- cpu (0.17.0): the thrower is a computer (a computer player in a team, or a
@@ -1021,6 +1012,9 @@ function Session:need()
 		local cpu = cpuThrow(self, setup)
 		local ps = plainSetup(setup)
 		if cpu and ps.thrower then ps.thrower.cpu = true end
+		-- (2026-12-02) the aim offered for a person's baton could not keep the king out of
+		-- the line to a field kubb: a client may say "the king is in the way"
+		ps.kingInLine = (not cpu and self.ts.kingInLineOffered) or nil
 		out = {
 			kind = "throw", side = setup.side, setup = ps, cpu = cpu,
 			["local"] = (cpu and self.control.cpu or (not cpu and self.control[setup.side])) and true or false,
@@ -1036,8 +1030,6 @@ function Session:need()
 	out.standing = { A = cmatch.standing(self.m, "A"), B = cmatch.standing(self.m, "B") }
 	out.last = self.m.text and { text = self.m.text, short = session.short(self.m.text) } or nil
 	out.resignPending = self.resignPending
-	-- a Kid match (0.15.0, docs/notes/kid-mode.md): a client may say so on screen
-	if self.kind == "match" and self.opts.rules == "kid" then out.kid = true end
 	return out
 end
 
@@ -1085,7 +1077,7 @@ function Session:aimView()
 		arc = arc,
 		controls = throw.controls(ts),
 		projectile = ts.projectile, drill = ts.drill,
-		lineY = ts.lineY, forwardY = ts.forwardY, advY = ts.advY, advText = ts.advText, kidY = ts.kidY,
+		lineY = ts.lineY, forwardY = ts.forwardY, advY = ts.advY, advText = ts.advText,
 		halfWidth = throw.tune.halfWidth, backMax = throw.tune.backMax,
 		rail = rail,
 		flag = ts.flagText, restText = ts.restText,
@@ -1093,6 +1085,9 @@ function Session:aimView()
 		wind = ts.windText and { x = ts.windX, y = ts.windY, text = ts.windText } or nil,
 		mix = ts.camMix,
 		watching = ts.watching or (self.remoteSide and true) or false,
+		-- (2026-12-02) the line as aimed now passes within the king's reach on its way to
+		-- a field kubb (a person's baton in a match); absent otherwise
+		kingInLine = (self.kind == "match" and throw.kingInLine(ts)) or nil,
 	}
 end
 
@@ -1108,7 +1103,7 @@ function Session:minimap(items)
 	return {
 		pieces = dots,
 		aim = { x0 = ts.playerX, y0 = ts.playerY, x1 = ts.markerX, y1 = ts.markerY },
-		advY = ts.advY, lineY = ts.lineY, kidY = ts.kidY,
+		advY = ts.advY, lineY = ts.lineY,
 		wind = ts.windText and { x = ts.windX, y = ts.windY, text = ts.windText } or nil,
 	}
 end
@@ -1136,7 +1131,14 @@ function Session:pitchItems()
 			end
 		end
 	end
-	return throw.itemsOf(pieces, debris.pieces(m.debris, side), cmatch.surfaceName(m.game))
+	return throw.itemsOf(pieces, debris.pieces(m.debris, side), cmatch.surfaceName(m.game), self:groundOf(), side)
+end
+
+local function copyTable(v)
+	if type(v) ~= "table" then return v end
+	local out = {}
+	for k, x in pairs(v) do out[k] = copyTable(x) end
+	return out
 end
 
 -- Everything the screen needs when nothing is playing back.
@@ -1151,9 +1153,15 @@ function Session:view()
 		camera = ts.aimCam,
 		dial = throw.dial(ts, true),
 		surface = ts.surface, set = ts.set,
-		-- the scene to draw (a look only; "day" when the match names none)
+		-- the scene to draw ("day" when the match names none)
 		scene = self.opts.scene or tw.shared.lobby.OPTION_DEFAULTS.scene,
 	}
+end
+
+-- A long-running job may reuse tables the current view exposes (the aim camera, for
+-- example). Keep its pre-job values for reads until the job completes.
+function Session:copyView()
+	return copyTable(self:view())
 end
 
 -- ---------- aiming ----------
@@ -1235,6 +1243,8 @@ end
 
 function Session:reset()
 	assert(self.kind == "practice", "reset is for practice")
+	self.ground = newGround(self)
+	self.ts.ground = self.ground
 	throw.reset(self.ts)
 	self.ts.flagText = nil
 	return self:view()
@@ -1250,8 +1260,13 @@ function Session:setSurface(name)
 		for _, k in ipairs(e.surfaces) do if k == key then ok = true end end
 		if not ok then key = self.opts.surface end
 	end
-	self.opts.surface = key
+	if self.opts.surface ~= key then
+		self.opts.surface = key
+		self.ground = newGround(self)
+	end
 	self.ts.surface = self.opts.surface
+	self.ts.ground = self:groundOf()   -- (1.8.0) the surface's own pitch, the pieces set on it
+	throw.resettle(self.ts)
 	self.ts.planDirty = true -- a drill runs on by the ground
 	return self:view()
 end
@@ -1304,7 +1319,11 @@ function Session:throwAction(L, how, info)
 		target = { x = ts.markerX, y = ts.markerY, set = ts.markerSet, on = ts.markerOnId },
 		scripted = info.scripted or false, input = info.input,
 	}
-	if info.back then a.swing = { back = info.back, stop = info.stop } end
+	if info.back then
+		-- (1.8.0) cant: the swing plane's tilt a touch stroke measured (session/touch), which the
+		-- baton's tilt carries beside the shake's; only a throw whose launch took one has it
+		a.swing = { back = info.back, stop = info.stop, cant = info.cant }
+	end
 	-- a person's throw names its plan (since 0.9): the planned release and the baton's tilt
 	-- or the kubb's spin as the thrower chose them. Every client applies the launch, never
 	-- these; the kubb's spin is kept for the side's next kubb (throw.prepare) and a server
@@ -1366,12 +1385,13 @@ function Session:applyThrow(a)
 	local st, tg = a.stance or {}, a.target or {}
 	ts.playerX, ts.playerY, ts.stanceSet = F(st.x), F(st.y), st.set and true or false
 	ts.markerX, ts.markerY, ts.markerSet, ts.markerOnId = F(tg.x), F(tg.y), tg.set and true or false, tg.on
+	local cpuSide = self.kind == "match" and cpuThrow(self, self.setup)
 	local l = a.launch
 	local L = {
 		speed = F(l.speed), loft = F(l.loft), swivel = F(l.swivel), tilt = F(l.tilt or 0), tumble = F(l.tumble or 0),
 		legal = l.legal ~= false, tip = F(l.tip),
 		noseDown = F(l.noseDown), rollLand = F(l.rollLand), spin = F(l.spin), wobble = F(l.wobble),
-		scatter = F(l.scatter),
+		scatter = cpuSide and (F(l.scatter) or 1) or 0,
 	}
 	local how = a.how
 	local verdicts = nil
@@ -1383,7 +1403,6 @@ function Session:applyThrow(a)
 	local back, stop = sw and F(sw.back), sw and F(sw.stop)
 	ts.scripted = a.scripted and true or false
 	-- the playback camera starts from the aim camera as every browser has it
-	local cpuSide = self.kind == "match" and cpuThrow(self, self.setup)
 	-- the computer's reasons for this throw (Session:reasons, 1.5.0): what it needs to make
 	-- the choice again when asked, never in the snapshot or hash; a person's throw clears it
 	self.lastCpu = cpuSide and { setup = self.setup, throws = self.throws, side = self.setup.side } or nil
@@ -1406,7 +1425,6 @@ function Session:applyThrow(a)
 		local m = self.m
 		cmatch.resolve(m, ts.result, not rec.result.legal)
 		rec.result.ruling = session.ruling(m)
-		session.kingUpResult(rec.result, m.ruling)
 		ts.flagText = session.short(m.text)
 		ts.mode = "aim"
 		ts.watching = false
@@ -1424,432 +1442,13 @@ function Session:applyThrow(a)
 	end
 	rec.input = a.input
 	rec.seq = self.throws - 1
-	self.recording = rec
+	self.recording, self.recordSource = rec, ts.last
 	return rec
 end
 
--- ---------- the frame ----------
-
--- ---------- the throw to go (1.4.0; docs/SESSION.md "The throw to go") ----------
--- Before turn 1, each team throws one baton from its own baseline at the king (core/togo).
--- Blind and simultaneous: each side's baton is an action of its own ({ type = "togo",
--- side, round, ... }, no seq: it is no throw of the match), kept until both are in; then
--- each is thrown on its own world, the pitch as the match starts, the two are judged
--- (togo.decide) and one recording shows both. A computer's baton is the engine's, made
--- when the people's are in (mix(seed, 5, ...)), so it never sees theirs.
-
--- Does the computer throw `side`'s baton to go (the side's first player is a computer,
--- or the computer plays the side whole)?
-function Session:togoCpu(side)
-	if isCpu(self, side) then return true end
-	return cmatch.togoThrower(self.m, side).cpu == true
-end
-
--- The sides that still owe a baton to go (a person's to throw), in A, B order. In a blind
--- throw to go (1.5.0) a side that has committed owes none: it owes its reveal
--- (togoPending).
-function Session:togoOwed()
-	local out = {}
-	local tg = self.togo
-	if not tg then return out end
-	local commits = tg.commits or {}
-	for _, side in ipairs { "A", "B" } do
-		if not tg.acts[side] and not commits[side] and not self:togoCpu(side) then out[#out + 1] = side end
-	end
-	return out
-end
-
--- The people's sides whose baton is not in yet (thrown, or revealed in a blind throw to
--- go): the round is thrown once there are none.
-function Session:togoPending()
-	local out = {}
-	local tg = self.togo
-	if not tg then return out end
-	for _, side in ipairs { "A", "B" } do
-		if not tg.acts[side] and not self:togoCpu(side) then out[#out + 1] = side end
-	end
-	return out
-end
-
--- The phase starts (or a round starts again): the aim memory a fresh throw state has, and
--- this client's baton set up.
-function Session:togoBegin()
-	self.ts = throw.new { surface = self.opts.surface, set = self.opts.set, meter = session.meterOf(self.opts) }
-	self.pre = { side = nil, lastThrower = nil, mem = memOf(self.ts) }
-	self.phase = "togo"
-	self.card, self.windInfo, self.settle = nil, nil, nil
-	-- (1.5.0) a blind round's baton held for its seal and the reveals this client made:
-	-- this client's only, never in the snapshot, gone with the round
-	self.togoHeld, self.togoReveals = nil, {}
-	self:togoPrepare()
-end
-
--- The side whose baton to go this client throws next: the first side, A then B, that owes
--- one and that this client controls (one device: A's, then B's), or, when setControl gave a
--- `togo` list (a pitch), the first owed side in it.
-function Session:togoMine()
-	local only = self.control.togo
-	local held = self.togoHeld and self.togoHeld.side
-	for _, s2 in ipairs(self:togoOwed()) do
-		if self.control[s2] and (not only or only[s2]) and s2 ~= held then return s2 end
-	end
-	return nil
-end
-
--- Set this client's next baton to go up (togoMine).
-function Session:togoPrepare()
-	local side = self:togoMine()
-	self.togoAt = side
-	if not side then
-		self.setup = nil
-		return
-	end
-	local setup = cmatch.togoSetup(self.m, side)
-	self.setup = setup
-	local ts = self.ts
-	ts.throwLevel = setup.thrower.throw
-	throw.prepare(ts, setup)
-	self.frameSide = side
-	ts.level = setup.thrower.level
-	ts.watching, ts.scripted = false, false
-	-- no wind: the two batons are judged against each other, thrown on two worlds
-	ts.windX, ts.windY, ts.windText = 0, 0, nil
-	-- the starting circle: short of the king on the ground, at the arc a baton to go is
-	-- thrown on (togo.tune; the person may move either)
-	if togo.tune.arc then throw.setArc(ts, togo.arc()) end
-	local kx, ky = pitch.king.x, pitch.king.y - togo.tune.markerShort
-	throw.setTarget(ts, kx, ky, false)
-	self.rail = { r1 = "TO GO" }
-	ts.railName = self:railName(setup)
-end
-
--- The computer's baton to go for `side` in this round: an action as a person's, made by
--- the engine (togo.cpuThrow at the thrower's level, the computer's scatter).
-function Session:togoCpuAction(side)
-	local tg = self.togo
-	local setup = cmatch.togoSetup(self.m, side)
-	local th = setup.thrower
-	local level = th.level or self.opts.computer or autothrow.tune.level
-	local r = rngFor(self, 5, 2 * tg.round + (side == "B" and 1 or 0))
-	local c = togo.cpuThrow(setup, r, level, tw.web.tune.throw.cpuScatter)
-	local L = c.launch
-	local a = {
-		type = "togo", side = side, round = tg.round, how = "baton", cpu = true,
-		launch = { speed = L.speed, loft = L.loft, swivel = L.swivel, tilt = L.tilt or 0, tumble = L.tumble or 0,
-			legal = L.legal ~= false, tip = L.tip },
-		stance = { x = c.x, y = c.y, set = true },
-		target = { x = c.tx, y = c.ty, set = true },
-		scripted = true,
-	}
-	if c.swing then a.swing = { back = c.swing.back, stop = c.swing.releaseAngle } end
-	return json.decode(json.encode(a))
-end
-
--- One baton to go thrown on its own world: the throw state it was thrown on, its
--- recording, its gap to the king (togo.gap) and whether the king fell.
-function Session:togoFire(a)
-	local side = a.side
-	local setup = cmatch.togoSetup(self.m, side)
-	local ts = throw.new { surface = self.opts.surface, set = self.opts.set, meter = session.meterOf(self.opts) }
-	ts.throwLevel = setup.thrower.throw
-	throw.prepare(ts, setup)
-	ts.level = setup.thrower.level
-	ts.windX, ts.windY, ts.windText = 0, 0, nil
-	local st, tg = a.stance or {}, a.target or {}
-	ts.playerX, ts.playerY, ts.stanceSet = F(st.x), F(st.y), st.set and true or false
-	ts.markerX, ts.markerY, ts.markerSet, ts.markerOnId = F(tg.x), F(tg.y), tg.set and true or false, tg.on
-	local l = a.launch or {}
-	local L = { speed = F(l.speed), loft = F(l.loft), swivel = F(l.swivel), tilt = F(l.tilt or 0),
-		tumble = F(l.tumble or 0), legal = l.legal ~= false, tip = F(l.tip) }
-	local verdicts
-	if a.verdicts then
-		verdicts = { powerV = I(a.verdicts.powerV), releaseV = I(a.verdicts.releaseV), steady = a.verdicts.steady,
-			sideV = a.verdicts.sideV and I(a.verdicts.sideV) or nil }
-	end
-	local sw = a.swing
-	ts.scripted = a.scripted and true or false
-	ts.watching, ts.cpuTarget, ts.camMix = false, false, 0
-	local rec = throw.fire(ts, L, "baton", { verdicts = verdicts, back = sw and F(sw.back), stop = sw and F(sw.stop) })
-	local gap, toppled = togo.gap(ts.last.res, setup.batonId)
-	local b = ts.last.res.bodies[setup.batonId]
-	return ts, rec, gap, toppled, b
-end
-
--- The frame the throw to go is shown in on this client: A's, unless it plays B alone.
-function Session:togoSide()
-	if self.control.B and not self.control.A then return "B" end
-	return "A"
-end
-
--- Both batons are in: throw both, judge them, and start turn 1 (or throw again).
-function Session:togoResolve()
-	local tg = self.togo
-	local lasts, e, res = {}, {}, {}
-	local view = session.viewSide or self:togoSide()
-	for _, side in ipairs { "A", "B" } do
-		local ts, rec, gap, toppled, b = self:togoFire(tg.acts[side])
-		lasts[side] = ts.last
-		e[side] = { gap = gap, toppled = toppled }
-		local mm = togo.mm(gap)
-		local r = { gap = gap ~= math.huge and F(gap) or nil, mm = mm ~= math.huge and mm or nil, toppled = toppled,
-			cpu = tg.acts[side].cpu or nil, verdicts = rec.result.verdicts }
-		if b then
-			-- where the baton came to rest, in the frame the recording is in
-			local x, y = b.x, b.y
-			if side ~= view then x, y = frame.point("B", x, y) end
-			r.restX, r.restY = F(x), F(y)
-		end
-		res[side] = r
-	end
-	local v = togo.decide(e)
-	local rounds = tg.round
-	-- the king shown: the one that fell (so its fall is seen), else the winner's
-	local kingFrom = (e.A.toppled and "A") or (e.B.toppled and "B") or v.first or "A"
-	local result = { togo = true, A = res.A, B = res.B, first = v.first, how = v.how, why = v.why, round = rounds }
-	result.text = togo.text(e, v, rounds)
-	local rec = throw.togoRecording(lasts, view, kingFrom, result)
-	-- the camera it is shown through: at the viewer's end, the king and both batons in it
-	-- (1.4.1: from a person's eyes on the viewer's baseline, a point 2 m out stands for
-	-- the viewer's own baton leaving, where before the baseline itself was kept)
-	local pts = { { 0, 2, 0 }, { 0, pitch.king.y, 0.4 }, { 0, pitch.length, 0 } }
-	for _, side in ipairs { "A", "B" } do
-		if res[side].restX then pts[#pts + 1] = { res[side].restX, res[side].restY, 0 } end
-	end
-	local cam = camera.fromEnd(nil, pts, session.viewBox, "end")
-	self.togoShow = { lasts = lasts, side = view, kingFrom = kingFrom, cam = cam }
-	self.recSide = view
-	self.togoLast = result
-	if v.how == "again" then
-		self.togo = { round = rounds + 1, acts = {} }
-		self:togoBegin()
-	else
-		cmatch.setFirst(self.m, v.first, result.text)
-		self.togo, self.togoAt = nil, nil
-		self.ts = throw.new { surface = self.opts.surface, set = self.opts.set, meter = session.meterOf(self.opts) }
-		self.side, self.lastThrower = nil, nil
-		self:advance()
-	end
-	rec.seq = nil
-	self.recording = rec
-	return rec
-end
-
--- What a baton to go keeps of each part of its action (applyTogo, 1.4.2): field and type.
-local TOGO_KEEP = {
-	launch = { speed = "number", loft = "number", swivel = "number", tilt = "number", tumble = "number",
-		legal = "boolean", noseDown = "number", rollLand = "number", spin = "number", wobble = "number",
-		scatter = "number", tip = "number" },
-	stance = { x = "number", y = "number", set = "boolean" },
-	target = { x = "number", y = "number", set = "boolean", on = "string" },
-	swing = { back = "number", stop = "number" },
-	verdicts = { powerV = "number", releaseV = "number", steady = "boolean", sideV = "number" },
-	plan = { release = "number", tilt = "number", spin = "number" },
-}
-
--- A baton to go from this client or another: { type = "togo", side, round, launch, stance,
--- target, swing?, verdicts?, plan?, input?, at? }. Refused (ok = false, why) out of its
--- phase or round, for a side that has thrown or that the computer throws for. Returns
--- { ok, recording? (once both are in), need }.
-function Session:applyTogo(a, revealed)
-	local tg = self.togo
-	local function no(why) return { ok = false, why = why, need = self:need() } end
-	if self.kind ~= "match" or self.phase ~= "togo" or not tg then return no("no throw to go") end
-	if type(a) ~= "table" or I(a.round) ~= tg.round then return no("not this round") end
-	local side = a.side
-	if side ~= "A" and side ~= "B" then return no("no such side") end
-	if tg.acts[side] then return no("thrown") end
-	if self:togoCpu(side) then return no("the computer's") end
-	-- (1.5.0) a blind throw to go takes a person's baton only as a reveal of its commitment
-	if self.opts.togoBlind and not revealed then return no("blind: commit, then reveal") end
-	if type(a.launch) ~= "table" then return no("no launch") end
-	-- (1.4.2) its numbers held to the bounds a throw's are, before anything changes
-	local problem = throwProblem(a)
-	if problem then return no(problem) end
-	local stamp = stampOf(a.at)
-	-- kept (in the snapshot while the other baton is owed) with only the fields a baton
-	-- reads, so nothing a client added rides along (session/namecheck checks each string).
-	-- Since 1.4.2 inside each part too: only the fields the engine reads (togoFire, and
-	-- session/check's plan), each of the type the engine writes, so a junk field cannot make
-	-- every strict restore refuse the match. An honest baton has nothing else and keeps all.
-	local keep = {}
-	for _, k in ipairs { "type", "side", "round", "how", "scripted" } do keep[k] = a[k] end
-	for part, fields in pairs(TOGO_KEEP) do
-		local p = a[part]
-		if type(p) == "table" then
-			local q = {}
-			for k, want in pairs(fields) do
-				if type(p[k]) == want then q[k] = p[k] end
-			end
-			keep[part] = q
-		end
-	end
-	if a.input == "pointer" or a.input == "touch" then keep.input = a.input end
-	keep.at = stamp
-	tg.acts[side] = json.decode(json.encode(keep))
-	if stamp then self.finish = stamp end
-	if self.togoReveals then self.togoReveals[side] = nil end
-	if #self:togoPending() > 0 then
-		-- a new baton only when this client's changes (the side it threw is in): the other
-		-- side's arriving leaves the baton it is aiming or swinging as it is
-		if self:togoMine() ~= self.togoAt then self:togoPrepare() end
-		return { ok = true, need = self:need() }
-	end
-	for _, s2 in ipairs { "A", "B" } do
-		if not tg.acts[s2] then tg.acts[s2] = self:togoCpuAction(s2) end
-	end
-	local rec = self:togoResolve()
-	return { ok = true, recording = rec, need = self:need() }
-end
-
--- ---------- the blind throw to go (1.5.0; docs/SESSION.md "The blind throw to go") ----------
--- In a match started with togoBlind, each side first sends a commitment to its baton (a
--- SHA-256 over the baton action's text and a salt only it knows) and reveals the baton and
--- the salt only once every person's side has committed, so a side that throws second
--- cannot choose its baton knowing the first. A reveal that is not the baton committed is
--- refused. The computer's baton is the engine's, made once the people's are revealed, as
--- in the open form.
-
--- What a commitment is over: the purpose, the side and round (so a commitment cannot be
--- used for another side or round), the salt, then the baton action's text, exactly as the
--- reveal carries it.
-session.TOGO_COMMIT = "kubb-togo-commit-1"
-function session.togoCommitOf(side, round, baton, salt)
-	return tw.web.sha256(session.TOGO_COMMIT .. "|" .. tostring(side) .. "|" .. tostring(round) .. "|"
-		.. tostring(salt) .. "|" .. tostring(baton))
-end
-
--- A salt: 32 to 128 lowercase hex characters (16 to 64 bytes from the platform's secure
--- random source). The engine makes none: it has no randomness an opponent cannot work out.
-local function saltOk(v)
-	return type(v) == "string" and #v >= 32 and #v <= 128 and v:match("^[0-9a-f]+$") ~= nil
-end
-session.saltOk = saltOk
-local function commitOk(v) return type(v) == "string" and #v == 64 and v:match("^[0-9a-f]+$") ~= nil end
-session.commitOk = commitOk
--- The longest baton text a reveal carries (the pitch server takes an action of 4 KB).
-session.TOGO_BATON_MAX = 3072
-
--- { type = "togoCommit", side, round, commit }: refused (ok = false, why) unless this is a
--- blind throw to go in this round, for a person's side that has neither committed nor
--- thrown. Returns { ok, need }.
-function Session:applyTogoCommit(a)
-	local tg = self.togo
-	local function no(why) return { ok = false, why = why, need = self:need() } end
-	if self.kind ~= "match" or self.phase ~= "togo" or not tg then return no("no throw to go") end
-	if not self.opts.togoBlind then return no("not a blind throw to go") end
-	if type(a) ~= "table" or I(a.round) ~= tg.round then return no("not this round") end
-	local side = a.side
-	if side ~= "A" and side ~= "B" then return no("no such side") end
-	if tg.acts[side] then return no("thrown") end
-	if self:togoCpu(side) then return no("the computer's") end
-	if tg.commits and tg.commits[side] then return no("committed") end
-	if not commitOk(a.commit) then return no("not a commitment: 64 lowercase hex characters") end
-	-- (made only here: a refused commitment leaves the snapshot as it was)
-	tg.commits = tg.commits or {}
-	tg.commits[side] = a.commit
-	if self:togoMine() ~= self.togoAt then self:togoPrepare() end
-	return { ok = true, need = self:need() }
-end
-
--- { type = "togoReveal", side, round, salt, baton }: `baton` the baton action's JSON text
--- exactly as committed. Refused unless the side committed, every person's side has
--- committed, and session.togoCommitOf(side, round, baton, salt) is its commitment; then
--- the baton is taken as applyTogo takes an open one (its own refusals too). Returns
--- applyTogo's { ok, recording?, need }.
-function Session:applyTogoReveal(a)
-	local tg = self.togo
-	local function no(why) return { ok = false, why = why, need = self:need() } end
-	if self.kind ~= "match" or self.phase ~= "togo" or not tg then return no("no throw to go") end
-	if not self.opts.togoBlind then return no("not a blind throw to go") end
-	if type(a) ~= "table" or I(a.round) ~= tg.round then return no("not this round") end
-	local side = a.side
-	if side ~= "A" and side ~= "B" then return no("no such side") end
-	if tg.acts[side] then return no("thrown") end
-	local commits = tg.commits or {}
-	if not commits[side] then return no("not committed") end
-	for _, s2 in ipairs { "A", "B" } do
-		if not tg.acts[s2] and not commits[s2] and not self:togoCpu(s2) then
-			return no("waiting for the other side's commitment")
-		end
-	end
-	if not saltOk(a.salt) then return no("not a salt: 32 to 128 lowercase hex characters") end
-	if type(a.baton) ~= "string" or #a.baton > session.TOGO_BATON_MAX then return no("not a baton's text") end
-	if session.togoCommitOf(side, tg.round, a.baton, a.salt) ~= commits[side] then
-		return no("not the baton committed")
-	end
-	local ok, b = pcall(json.decode, a.baton)
-	if not ok or type(b) ~= "table" or b.type ~= "togo" or b.side ~= side or I(b.round) ~= tg.round then
-		return no("the baton committed is not this side's baton to go")
-	end
-	return self:applyTogo(b, true)
-end
-
--- The baton a blind throw to go's release held (Session:frame's `held`), sealed with the
--- client's salt: its commitment applied here (as every other client will apply it) and its
--- reveal kept for when every side has committed. Returns { ok, action (the togoCommit to
--- send now), reveal (the togoReveal to send once need.reveal names the side), need }.
-function Session:togoSeal(salt)
-	local held = self.togoHeld
-	if not held then return { ok = false, why = "no baton held", need = self:need() } end
-	if not saltOk(salt) then
-		return { ok = false, why = "not a salt: 32 to 128 lowercase hex characters", need = self:need() }
-	end
-	local baton = json.encode(held)
-	local c = { type = "togoCommit", side = held.side, round = held.round,
-		commit = session.togoCommitOf(held.side, held.round, baton, salt) }
-	local r = self:applyTogoCommit(c)
-	if not r.ok then return r end
-	self.togoHeld = nil
-	local rev = { type = "togoReveal", side = held.side, round = held.round, salt = salt, baton = baton }
-	self.togoReveals = self.togoReveals or {}
-	self.togoReveals[held.side] = rev
-	if self:togoMine() ~= self.togoAt then self:togoPrepare() end
-	return { ok = true, action = c, reveal = rev, need = self:need() }
-end
-
--- The throw to go's need (Session:need).
-function Session:togoNeed()
-	local tg = self.togo
-	local thrower = {}
-	for _, side in ipairs { "A", "B" } do
-		local th = cmatch.togoThrower(self.m, side)
-		thrower[side] = { id = th.id, name = th.name, level = th.level, key = th.key,
-			cpu = self:togoCpu(side) or nil, throw = th.throw }
-	end
-	local ps = self.togoAt and plainSetup(self.setup) or nil
-	if ps then ps.togo = true end
-	-- (1.5.0) a blind throw to go: which sides have committed, and the sides whose reveal
-	-- this client holds and may send now (every person's side has committed)
-	local blind, reveal = nil, nil
-	if self.opts.togoBlind then
-		local commits = tg.commits or {}
-		blind = { committed = { A = commits.A ~= nil, B = commits.B ~= nil }, reveal = {},
-			held = self.togoHeld and self.togoHeld.side or nil }
-		local all = true
-		for _, s2 in ipairs { "A", "B" } do
-			if not tg.acts[s2] and not commits[s2] and not self:togoCpu(s2) then all = false end
-		end
-		for _, s2 in ipairs { "A", "B" } do
-			if all and self.togoReveals and self.togoReveals[s2] and not tg.acts[s2] then
-				blind.reveal[#blind.reveal + 1] = s2
-			end
-		end
-		reveal = blind.reveal
-	end
-	return {
-		blind = blind, reveal = reveal,
-		kind = "togo", round = tg.round, owe = self:togoOwed(), side = self.togoAt, setup = ps,
-		thrown = { A = tg.acts.A ~= nil, B = tg.acts.B ~= nil },
-		throwers = thrower,
-		-- which side's baton the computer throws (not `cpu`: no one acts for the computer
-		-- here; the engine makes its baton when the people's are in)
-		computer = { A = self:togoCpu("A"), B = self:togoCpu("B") },
-		cpu = false,
-		["local"] = self.togoAt ~= nil,
-		-- the last round's verdict when this is a throw again (a tie, or both kings down)
-		again = self.togoLast,
-	}
-end
+tw.web.togo.install(session, Session, {
+	float = F, integer = I, rngFor = rngFor, memOf = memOf, plainSetup = plainSetup,
+})
 
 -- One frame while aiming (docs/SESSION.md "The frame"). inp = { dt, arm,
 -- plan, move = {dx, dy}, walk = {dx, dy}, at (a host's stamp for the action it makes) }.
@@ -1911,7 +1510,7 @@ function Session:frame(inp)
 		if ev == "release" then
 			local r = ts.swing.result
 			L, how = throw.playerLaunch(ts, r)
-			info = { input = input or "pointer", back = r.back, stop = r.releaseAngle, verdicts = L }
+			info = { input = input or "pointer", back = r.back, stop = r.releaseAngle, verdicts = L, cant = L.cant }
 		end
 	end
 	out.event = ev
@@ -1933,6 +1532,24 @@ function Session:frame(inp)
 			self.togoHeld = action
 			out.held = { side = action.side, round = action.round }
 			self:togoPrepare()
+		elseif inp.slice then
+			-- (1.7.0) a sliced throw (docs/SESSION.md "Sliced throws"): the action now, and the
+			-- rest of what this call returns (the recording, the need, and the dial, camera and
+			-- aim after it) from `later`, which session/api runs as a job (session/slice)
+			out.action = action
+			out.dial = throw.dial(ts, false)
+			out.dial.crossings = crossings
+			out.later = function()
+				local r = {}
+				if togoPhase then r.recording = self:applyTogo(action).recording else r.recording = self:applyThrow(action) end
+				r.need = self:need()
+				r.dial = throw.dial(ts, false)
+				r.dial.crossings = crossings
+				r.camera = ts.aimCam
+				r.aim = self:aimView()
+				return r
+			end
+			return out
 		elseif togoPhase then
 			out.action = action
 			out.recording = self:applyTogo(action).recording
@@ -2152,6 +1769,7 @@ function Session:cpuPlay(o)
 	o = o or {}
 	local steps = {}
 	while self.kind == "match" and self.phase == "throw" and cpuThrow(self, self.setup) and self.control.cpu do
+		tw.web.slice.point() -- (1.7.0) a sliced cpuPlay may stop between throws
 		local side = self.setup.side
 		local a = self:cpuAction(o.at)
 		local rec = self:applyThrow(a)
@@ -2203,18 +1821,11 @@ function Session:standing()
 	return out
 end
 
-local function copyTable(v)
-	if type(v) ~= "table" then return v end
-	local out = {}
-	for k, x in pairs(v) do out[k] = copyTable(x) end
-	return out
-end
-
 -- The newMatch options a match's first snapshot was made from (without mode = "match", as
 -- a pitch's document keeps them): a new match from them makes that very snapshot
 -- (session.startCheck says whether it does).
 function session.setupOf(start)
-	local d = type(start) == "string" and json.decode(start) or start
+	local d = tw.web.snapshotTransfer.read(start)
 	assert(type(d) == "table" and d.v == session.snapshotVersion and type(d.opts) == "table",
 		"not a snapshot of this version")
 	local o = copyTable(d.opts)
@@ -2222,7 +1833,7 @@ function session.setupOf(start)
 	return o
 end
 
-local function newFromSetup(o)
+function session.newFromSetup(o)
 	local c = copyTable(o)
 	c.mode = "match"
 	return session.new(c)
@@ -2232,12 +1843,14 @@ end
 -- Returns true, or false and why.
 function session.startCheck(start)
 	needTune()
-	local ok, d = pcall(json.decode, start)
+	if type(start) ~= "string" then return false, "not a snapshot" end
+	local ok, d, compact = pcall(tw.web.snapshotTransfer.read, start)
 	if not ok or type(d) ~= "table" or d.v ~= session.snapshotVersion then return false, "not a snapshot" end
 	if I(d.throws) ~= 0 then return false, "not a start: throws made" end
-	local ok2, s = pcall(newFromSetup, session.setupOf(d))
+	local ok2, s = pcall(session.newFromSetup, session.setupOf(d))
 	if not ok2 then return false, "not a start: " .. tostring(s) end
-	if s:snapshot() ~= start then return false, "not a start: a new match from its options differs" end
+	local canonical = compact and tw.web.snapshotTransfer.expand(start) or start
+	if s:snapshot() ~= canonical then return false, "not a start: a new match from its options differs" end
 	return true
 end
 
@@ -2271,7 +1884,7 @@ function session.renameStart(start, names)
 			end
 		end
 	end
-	return newFromSetup(o):snapshot()
+	return session.newFromSetup(o):snapshot()
 end
 
 -- The players' ids (notation.assignIds) come from their names, so a rename changes them,
@@ -2331,7 +1944,7 @@ function Session:snapshot()
 end
 
 function Session:hash()
-	return fnv(self:snapshot())
+	return session.fnv(self:snapshot())
 end
 
 -- opts (since 0.13.4): { names = "check" } refuses, before anything is made, a snapshot
@@ -2344,9 +1957,10 @@ end
 -- writes. A snapshot of another engine, or of another major.minor, is refused saying so.
 function session.restore(text, control, opts)
 	needTune()
-	local d = type(text) == "string" and json.decode(text) or text
+	local d = tw.web.snapshotTransfer.read(text)
 	local bad = tw.web.shape.snapshot(d, opts and opts.strict == true)
 	if bad then error("restore: " .. bad, 0) end
+	checkScene(d.opts.scene)
 	if opts and opts.names ~= nil then
 		tw.web.namecheck.strict(opts.names, "restore", function() return tw.web.namecheck.snapshot(d) end)
 	end
@@ -2356,6 +1970,7 @@ function session.restore(text, control, opts)
 	s.opts = d.opts
 	s.opts.cpu = s.opts.cpu or {}
 	s.seed = I(d.opts.seed)
+	s.ground = newGround(s)
 	s.throws = I(d.throws)
 	s.finish = d.finish
 	s.resignPending = d.resignPending
@@ -2364,8 +1979,11 @@ function session.restore(text, control, opts)
 	-- the sides the computer plays (match.raisePolicy): not in the save, so from the options
 	m.cpu = s.opts.cpu
 	s.m = m
+	s.m.scene = s.opts.scene
+	s.m.ground = s.ground
+	s.m.game:setObstacles(s.m.ground and s.m.ground.obstacles)
 	s.byHand = s.opts.raising == "hand"
-	s.ts = throw.new { surface = s.opts.surface, set = s.opts.set, meter = session.meterOf(s.opts) }
+	s.ts = throw.new { scene = s.opts.scene, surface = s.opts.surface, ground = s:groundOf(), set = s.opts.set }
 	setMem(s.ts, d.mem or {})
 	s.side, s.lastThrower = d.side, d.lastThrower
 	if d.settle then

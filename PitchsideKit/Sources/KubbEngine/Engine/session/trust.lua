@@ -19,6 +19,7 @@ import "core/tw"
 import "session/json"
 import "session/session"
 import "session/check"
+import "session/slice"
 
 local json, session, check = tw.web.json, tw.web.session, tw.web.check
 
@@ -178,13 +179,6 @@ function trust.apply(s, a, o)
 	return r
 end
 
-local function copy(v)
-	if type(v) ~= "table" then return v end
-	local out = {}
-	for k, x in pairs(v) do out[k] = copy(x) end
-	return out
-end
-
 trust.NOBODY = { sides = {}, cpu = false }
 trust.MAX_ACTIONS = 10000 -- replay.MAX_ACTIONS
 trust.MAX_TURNS = 2000    -- replay.MAX_TURNS
@@ -214,9 +208,7 @@ function trust.rebuild(d)
 		if not ok then error("rebuild: the start is " .. tostring(why), 0) end
 		s = session.restore(d.start, trust.NOBODY, { strict = true })
 	else
-		local o = copy(d.setup)
-		o.mode = "match"
-		s = session.new(o)
+		s = session.newFromSetup(d.setup)
 	end
 	s:setControl(trust.NOBODY)
 	local check = d.check ~= false
@@ -225,6 +217,7 @@ function trust.rebuild(d)
 		out.h0ok, out.outOfStep, out.refusedAt, out.why = false, true, 0, "the start's hash is not h0"
 	else
 		for i, e in ipairs(d.log) do
+			tw.web.slice.point() -- (1.7.0) a sliced rebuild may stop between actions
 			local a = type(e) == "table" and e.a or nil
 			local from = type(e) == "table" and (e.from or e.m) or nil
 			local r = type(a) == "table" and trust.apply(s, a, { from = from, ctx = d.ctx, check = check })
@@ -246,7 +239,12 @@ function trust.rebuild(d)
 	out.over = s.phase == "over"
 	out.outOfStep = out.refusedAt ~= nil or out.differsAt ~= nil or not out.h0ok
 	if type(d.head) == "table" then
-		out.verified = d.head.h == out.hash and (d.head.snap == nil or d.head.snap == out.snap)
+		local matches = d.head.snap == nil or d.head.snap == out.snap
+		if not matches and type(d.head.snap) == "string" then
+			local ok, snap = pcall(tw.web.snapshotTransfer.expand, d.head.snap)
+			matches = ok and snap == out.snap
+		end
+		out.verified = d.head.h == out.hash and matches
 	end
 	out.ok = not out.outOfStep
 	return s, out

@@ -122,9 +122,19 @@ function raising.canRaise(p, half)
 	return raising.inBounds(f[1], half) or raising.inBounds(f[2], half)
 end
 
+local function fixedObstruction(r, obstacles)
+	if obstacles then
+		for _, o in ipairs(obstacles) do
+			if rect.overlap(r, rect.new(o.x, o.y, 0, o.hx, o.hy)) then return o.id end
+		end
+	end
+end
+
 -- What obstructs a standing footprint: "king", "stake" or a kubb id; nil if clear.
 function raising.obstruction(fp, ctx)
 	local r = raising.kubbRect(fp)
+	local fixed = fixedObstruction(r, ctx.obstacles)
+	if fixed then return fixed end
 	if ctx.king and rect.overlap(r, raising.kingRect(ctx.king)) then return "king" end
 	for _, s in ipairs(pitch.stakes) do
 		if rect.pointDistance(r, s.x, s.y) < pitch.stakeRadius - rect.eps then return "stake" end
@@ -342,6 +352,7 @@ end
 local function footClear(fp, ctx, sx, sy, ns)
 	if not raising.inBounds(fp, ctx.half) then return false end
 	local r = raising.kubbRect(fp)
+	if fixedObstruction(r, ctx.obstacles) then return false end
 	if ctx.king and rect.overlap(r, raising.kingRect(ctx.king)) then return false end
 	for i = 1, ns do
 		if rect.overlap(r, rect.new(sx[i], sy[i], 0, HALF_SIDE, HALF_SIDE)) then return false end
@@ -509,6 +520,8 @@ end
 function raising.punishmentCheck(p, ctx)
 	if not raising.inBounds(p, ctx.half) then return false, "not in the half" end
 	local r = raising.kubbRect(p)
+	local fixed = fixedObstruction(r, ctx.obstacles)
+	if fixed then return false, "overlaps " .. fixed end
 	if ctx.king and rect.distance(r, raising.kingRect(ctx.king)) < pitch.batonLength - 1e-9 then
 		return false, "closer than a baton length to the king"
 	end
@@ -550,6 +563,7 @@ local scratch = { x = 0, y = 0, standing = true, angle = 0 }
 -- The spot (x, y) with nothing near it: true, or nil when something is close
 -- enough that raising.punishmentCheck has to decide. Makes no tables.
 local function clearSpot(x, y, ctx)
+	if ctx.obstacles then return nil end
 	local king = ctx.king
 	if king then
 		local dx, dy = king.x - x, king.y - y
@@ -608,44 +622,6 @@ function raising.autoPunishment(ctx, policy)
 				if sp > 1 then sp = 1 end
 				local s = pitch.fromBaseline(far, p.y) + 0.5 * sp - 0.01 * math.abs(p.x)
 				if s > bestScore + 1e-12 then bx, by, bestScore = p.x, p.y, s end
-			end
-		end
-	end
-	if not bx then return nil end
-	return { x = bx, y = by, standing = true, angle = 0 }
-end
-
--- The fair spot (the Kid rules, 0.15.0; docs/notes/kid-mode.md): where the engine
--- stands a kubb out twice, for nobody's advantage, instead of a punishment kubb. The
--- valid spot (raising.punishmentCheck: in the half, a baton length from the king and
--- the stakes, on no kubb) nearest either fair point: fairAcross metres either side of
--- the middle and fairDepth metres past the centre line, where a good kubb thrown in
--- lands. Not the middle of the half, which the obvious choice would be: the king stands
--- on that line, between the thrower and the kubb. The nearer point wins; on a tie the
--- left one as Team A sees it (the grid is scanned from x = -halfWidth). Makes no table
--- per spot. Returns a pose, or nil when no spot is valid.
-raising.tune.fairAcross = 1
-raising.tune.fairDepth = 1
-function raising.fairSpot(ctx)
-	local t = raising.tune
-	local g = t.punishGrid
-	local y0 = pitch.baseline[ctx.half]
-	local dirY = ctx.half == "A" and 1 or -1
-	local fy = pitch.center - dirY * t.fairDepth
-	local fa = t.fairAcross
-	local nx = floor(2 * pitch.halfWidth / g + 0.5)
-	local ny = floor(pitch.center / g + 0.5)
-	local p = scratch
-	local bx, by, best = nil, nil, huge
-	for j = 0, ny do
-		for i = 0, nx do
-			p.x, p.y = -pitch.halfWidth + i * g, y0 + dirY * j * g
-			local dy = p.y - fy
-			local dl, dr = p.x + fa, p.x - fa
-			local d = math.min(dl * dl, dr * dr) + dy * dy
-			if d < best - 1e-12 and raising.inBounds(p, ctx.half)
-				and (clearSpot(p.x, p.y, ctx) or raising.punishmentCheck(p, ctx)) then
-				bx, by, best = p.x, p.y, d
 			end
 		end
 	end

@@ -39,6 +39,7 @@ import "version"
 import "session/json"
 import "session/session"
 import "session/check"
+import "session/slice"
 import "pitch/lobby"
 import "session/namecheck"
 
@@ -65,14 +66,7 @@ replay.MAX_TURNS = 2000
 
 local startDoc, commitDoc -- below: the finished document
 
-local function copy(v)
-	if type(v) ~= "table" then return v end
-	local out = {}
-	for k, x in pairs(v) do out[k] = copy(x) end
-	return out
-end
-
-function replay.new(d)
+function replay.new(d, forwardOnly)
 	assert(type(d) == "table" and (type(d.setup) == "table" or type(d.start) == "string")
 		and type(d.log) == "table", "a replay needs its setup (or its start) and its log")
 	-- names = "check" (since 0.13.4): refused, before anything is set out, when a name
@@ -80,6 +74,17 @@ function replay.new(d)
 	-- one session/namecheck allows: for a replay that came from someone else
 	if d.names ~= nil then
 		tw.web.namecheck.strict(d.names, "replayLoad", function() return tw.web.namecheck.replay(d) end)
+	end
+	-- (1.12.0) a kept replay that names the engine its match was played on (pitch.replayOf's
+	-- `engine`, a major.minor) is refused before anything is set out when that is not this
+	-- engine's, as a snapshot of one is (docs/VERSIONING.md "Playing together"). One that
+	-- names none is played as before (the start form's snapshot carries its own tag).
+	if d.engine ~= nil then
+		local mm = type(d.engine) == "string" and d.engine:match("^(%d+%.%d+)") or nil
+		if mm ~= session.matchEngine then
+			error("replayLoad: a replay of an engine " .. (mm or "unnamed") .. " match; this engine ("
+				.. tw.engine.version .. ") plays " .. session.matchEngine .. " matches", 0)
+		end
 	end
 	local r = setmetatable({}, Replay)
 	r.setup, r.h0, r.log = d.setup, d.h0, d.log
@@ -91,6 +96,7 @@ function replay.new(d)
 		if e.a.type == "throw" then r.throws = r.throws + 1 end
 	end
 	r.differs = false
+	r.forwardOnly = forwardOnly == true
 	r.marks = {}
 	r.checkCpu, r.checkThrows = d.checkCpu == true, d.checkThrows == true
 	r.keepDoc = d.document == true or type(d.document) == "table"
@@ -100,16 +106,15 @@ function replay.new(d)
 		r.start = d.start
 		r.s = session.restore(d.start, replay.NOBODY)
 	else
-		local o = copy(r.setup)
-		o.mode = "match"
-		r.s = session.new(o)
+		r.s = session.newFromSetup(r.setup)
 	end
 	r.s:setControl(replay.NOBODY)
-	if r.h0 ~= nil and r.s:hash() ~= r.h0 then r.differs = true end
+	r.canonical = r.s:snapshot()
+	if r.h0 ~= nil and session.fnv(r.canonical) ~= r.h0 then r.differs = true end
 	r.i, r.thrown = 0, 0
 	if r.keepDoc then
 		r.hashes = {}
-		r.firstSnap = r.s:snapshot()
+		r.firstSnap = r.canonical
 		r.firstHash = session.fnv(r.firstSnap)
 		r.doc, r.docWhy = startDoc(r, d.document)
 	end
@@ -123,9 +128,10 @@ end
 
 -- A turn's start, kept the first time the replay gets there: where BACK goes.
 function Replay:mark()
+	if self.forwardOnly then return end
 	local last = self.marks[#self.marks]
 	if last and (self.i <= last.i or self:turn() == last.turn) then return end
-	self.marks[#self.marks + 1] = { i = self.i, thrown = self.thrown, turn = self:turn(), snap = self.s:snapshot() }
+	self.marks[#self.marks + 1] = { i = self.i, thrown = self.thrown, turn = self:turn(), snap = self.canonical or self.s:snapshot() }
 end
 
 function Replay:done()
@@ -157,7 +163,7 @@ function Replay:checkAction(a, at)
 	if session.cpuThrow(s, s.setup) then
 		if not self.checkCpu then return end
 		self.cpuChecked = self.cpuChecked + 1
-		local ok, want = pcall(check.cpuAction, s)
+		local ok, want = pcall(check.cpuAction, s, self.forwardOnly and self.canonical or nil)
 		if not ok or not check.same(a, want) then
 			if not self.forged then
 				self.forged, self.forgedAt = true, at
@@ -190,6 +196,9 @@ function Replay:step()
 		snap = self.s:snapshot()
 		hash = session.fnv(snap)
 	end
+	-- Only reuse bytes produced here. The preceding hash is the next
+	-- computer check's input, never a snapshot supplied by a peer.
+	self.canonical = snap
 	if not good then
 		self.differs = true
 		if self.refusedAt == nil then self.refusedAt = self.i - 1 end
@@ -212,12 +221,16 @@ end
 
 -- Every action left, then the info.
 function Replay:finish()
-	while not self:done() do self:step() end
+	while not self:done() do
+		tw.web.slice.point() -- (1.7.0) a sliced finish may stop between actions
+		self:step()
+	end
 	return self:info()
 end
 
 -- The document is built once, forward: going back ends it (the checks keep what they found).
 function Replay:wentBack()
+	self.canonical = nil
 	self.tooLong = nil
 	if self.keepDoc then self.doc, self.docWhy, self.overAt = nil, "the replay went back", nil end
 end
@@ -277,10 +290,8 @@ function startDoc(r, o)
 			for i, p in ipairs(opts.teams[side].players) do
 				if p.cpu then
 					-- a computer player in a team (0.17.0): a computer seat, by the host's
-					-- addComputer. The seat keeps the level the host gave it (the setup's entry),
-					-- the level it throws at is the match's: in a Kid match every computer is the
-					-- Kid computer (opts says "kid"), never a seat's level. A setup that no
-					-- longer has it (a start's own options, already the Kid level) sits at club
+					-- addComputer. The seat keeps the level the host gave it (the setup's entry);
+					-- one with none this engine knows sits at club
 					local given = type(setup.teams) == "table" and type(setup.teams[side]) == "table"
 						and type(setup.teams[side].players) == "table" and setup.teams[side].players[i] or nil
 					local level = "club"

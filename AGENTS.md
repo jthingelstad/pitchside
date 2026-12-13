@@ -81,9 +81,10 @@ capture rows, its event log, its photos, its event name and place.
 **Rules.** The engine plays U.S. National Kubb Championship Rules V4.0 (`core/rules.lua`
 line 1), written into the file as `[Rules "U.S. Championship 4.0, 2-4-6"]` or `"..., six
 from the start"` (`core/notation.lua`). The opening is `"2-4-6"` or `"six"`
-(`rules.batonsFor`: 2 batons in turn 1, 4 in turn 2, then 6). It also has Kid rules
-(`rules = "kid"`: three base kubbs a side, a throwing line 2 m in, no early-king loss;
-`docs/notes/kid-mode.md`). What the brief calls "US Nationals" is this V4.0 rule set.
+(`rules.batonsFor`: 2 batons in turn 1, 4 in turn 2, then 6). From 0.15 to 2.1.0 it also
+had Kid rules; they were removed in 2.1.1 (`docs/notes/kid-mode.md`), and Pitchside's
+reader still refuses an old Kid rules file. What the brief calls "US Nationals" is this
+V4.0 rule set.
 
 **Team and side.** Two sides, `A` and `B`. Team A's baseline is the engine's y = 0 and
 Team B's y = 8. `First` says which side throws first. A team has 1 to 6 players in
@@ -600,7 +601,7 @@ generated team names, the rules choice).
   using the engine's next action and allowed events. `TimelineView.swift` previews
   corrections. `Demo.swift` supplies invented games for DEBUG builds.
   `PitchsideKit/` contains the Lua interpreter and musl maths, `KubbEngine`
-  (kubb-engine v1.5.0), `Notation` (the pk-kubb-score v2-2026.11.1 reader running in
+  (kubb-engine v3.0.5), `Notation` (the pk-kubb-score v2-2026.11.1 reader running in
   JavaScriptCore), `PitchsideModel` and `PitchsideDesign`. The Xcode UI tests live in
   `PitchsideUITests/`. The working reference and simulator screenshots are under
   `docs/design/`.
@@ -608,10 +609,12 @@ generated team names, the rules choice).
   `ScorerFactory`. `AppModel` uses `RecordScorer.Factory`. The scorer calls
   `record.rebuild` on open, `record.add` for observations and `record.build` for an edit
   preview. The engine returns the state, warnings, sheet and notation. See kubb-engine
-  `docs/RECORD.md` (unchanged from v1.1.0 to v1.5.0) for the record contract that implements
-  section 5's proposal. Record mode keeps no snapshot: a saved game is its setup and its
-  events, so 1.5.0's snapshot check (`engine` in a session snapshot) never touches it, and
-  games saved by app 1.0.0 on engine 1.1.0 rebuild byte for byte (`Fixtures/saved-1.0.0`).
+  `docs/RECORD.md` (unchanged from v1.1.0 to v3.0.5 but for a sentence on Kid rules) for the
+  record contract that implements section 5's proposal; its record-mode games give the
+  same bytes at v3.0.5 as at v1.1.0 (`scripts/record-fixtures.sh`). Record mode keeps no
+  snapshot: a saved game is its setup and its events, so the session's snapshot check
+  never touches it, and games saved by app 1.0.0 on engine 1.1.0 rebuild byte for byte
+  (`Fixtures/saved-1.0.0`).
 - **Storage.** Under Application Support `Pitchside/`, the roster is `roster.json` and
   each game has a `games/<uuid>/` directory. In `events.jsonl` the start entry pins
   setup, including typed names and explicit player ids. Each observation has its record

@@ -34,6 +34,7 @@ import "core/outcome"
 import "core/debris"
 import "core/order"
 import "core/world"
+import "core/ground"
 import "core/body"
 import "core/cpu"      -- the computer's raising by level (match.raisePolicy)
 
@@ -90,10 +91,10 @@ function match.new(opts)
 			B = { name = "Team B", players = { { name = "Player B", id = "b" } } },
 		},
 		surface = opts.surface or "Grass", opening = opts.opening or "2-4-6", first = opts.first or "A",
-		rules = opts.rules,   -- "kid": the Kid rules (core/rules rules.kid); nil: the standard rules
+		rules = opts.rules,   -- nil: the standard rules, the only ones (Kid's went in 2.1.1)
 	}
 	local m = {
-		game = g,
+		game = g, scene = opts.scene,
 		start = opts.start,       -- {year, month, day, hour, min}
 		mode = opts.mode or "Pass and Play",
 		turn = g.turn,            -- the turn the counters below belong to
@@ -191,7 +192,7 @@ function match.people(m, side)
 end
 
 -- The levels in order of strength.
-match.LEVEL_RANK = { kid = 1, beginner = 2, club = 3, pro = 4 }
+match.LEVEL_RANK = { beginner = 2, club = 3, pro = 4 }   -- (Kid's 1 went in 2.1.1)
 
 -- The strongest level among `side`'s computer players in a team (lineup entries that
 -- say cpu), or nil when it has none: the level a team of computers makes its team
@@ -366,11 +367,12 @@ end
 
 -- The pose a standing kubb at engine pose p takes in the next throw's world, its seat
 -- (world.seat, 1.0), in the engine's frame: { qw, qx, qy, qz }, or nil when it stands
--- plumb (the grid, the seat off, or no world loaded). Engine and side A's view are the
--- same frame; another view turns it with frame.quat.
-local function seatOf(g, p)
+-- plumb (the grid, the seat off, no world loaded, or on the pitch: pitch, world.tune.ground
+-- unless the match's ground is false, as world.new has it; 1.11.0). Engine and side A's view are the same frame; another
+-- view turns it with frame.quat.
+local function seatOf(g, p, pitch)
 	local world = tw.world
-	if not (world and world.seat and p and p.standing) then return nil end
+	if pitch or not (world and world.seat and p and p.standing) then return nil end
 	local a = p.angle or 0
 	local qw, qx, qy, qz, seated = world.seat(match.surfaceName(g), "kubb", p.x, p.y, math.cos(a / 2), 0, 0, math.sin(a / 2))
 	if not seated then return nil end
@@ -381,6 +383,7 @@ function match.settle(m)
 	local g = m.game
 	local raised, punished = 0, 0
 	local list = {}
+	local pitch = m.ground ~= false and tw.world and tw.world.tune.ground > 0
 	while true do
 		local n = g:need()
 		if n.kind == "raise" then
@@ -392,7 +395,7 @@ function match.settle(m)
 				standing = poseCopy(c.pose), displaced = c.displaced or false, crowded = c.crowded or false,
 				others = others, king = king }
 			list[#list].standing.standing = true
-			list[#list].seat = seatOf(g, list[#list].standing)
+			list[#list].seat = seatOf(g, list[#list].standing, pitch)
 		elseif n.kind == "punish" then
 			local id = n.kubb
 			local others, king = surroundings(g, n.side, id)
@@ -401,7 +404,7 @@ function match.settle(m)
 			local k = g.kubbs[id]
 			list[#list + 1] = { kind = "punish", id = id, side = n.side, pose = poseCopy(k and k.pose),
 				others = others, king = king }
-			list[#list].seat = seatOf(g, list[#list].pose)
+			list[#list].seat = seatOf(g, list[#list].pose, pitch)
 		else
 			break
 		end
@@ -418,10 +421,6 @@ end
 --   forwardY    how far forward the thrower may stand: the advantage line
 --               for batons at kubbs when there is one, else the baseline
 --   advY        the advantage line to draw (view frame), or nil
---   kid         true in a Kid game (core/rules rules.kid), else nil
---   kidY        a Kid game's Kid line (view frame: rules.kid.line), which every kubb and
---               every baton at a kubb is thrown from unless the advantage line is
---               nearer the middle; nil in a standard game
 --   targets     ids to frame: standing field kubbs, else base kubbs, else
 --               the king (batons); nil for a toss
 --   n, of       this throw's number and the throws of its kind this turn (a toss: kubbs
@@ -462,18 +461,25 @@ function match.setup(m)
 	if m.debris.kind ~= n.kind then m.debris.settle = true end
 	m.debris.kind = n.kind
 	local s = { kind = n.kind, side = side, pieces = outcome.pieces(g, side), lineY = 0, forwardY = 0,
-		surface = match.surfaceName(g) }
+		surface = match.surfaceName(g), law = tw.scenes.get(m.scene).law }
 	debris.applyExact(m.debris, s.pieces, side)
 	s.debris = debris.pieces(m.debris, side)
 	-- settling can move the advantage line (and so the throw request's line)
-	if m.debris.settle and match.settleStanding(m, s) > 0 then n = g:need() end
-	if g.advantageY then s.advY = frame.y(side, g.advantageY) end
-	if g.rules == "kid" then
-		-- the Kid rules: the thrower stands up to the Kid line (or the advantage line
-		-- beyond it) for kubbs and batons at kubbs; the king from the baseline
-		s.kid, s.kidY = true, frame.y(side, g:kidLineY(side))
-		if not n.kingShot then s.forwardY = frame.y(side, n.throwY) end
+	if m.debris.settle and match.settleStanding(m, s) > 0 then
+		n = g:need()
+		-- The raise animation ends where the piece rests after its props move.
+		-- Its lying pose and its surroundings were observed at the decision.
+		for _, e in ipairs(list) do
+			local final = poseCopy(g.kubbs[e.id].pose)
+			if e.kind == "raise" then e.standing = final else e.pose = final end
+			local exact = m.debris.exact[e.id]
+			if exact and exact.standing then
+				e.seat = (exact.qx ~= 0 or exact.qy ~= 0)
+					and { qw = exact.qw, qx = exact.qx, qy = exact.qy, qz = exact.qz } or nil
+			end
+		end
 	end
+	if g.advantageY then s.advY = frame.y(side, g.advantageY) end
 	if n.kind == "toss" then
 		s.projectile, s.kubb = "kubb", n.kubb
 		s.rethrow = n.rethrow
@@ -487,7 +493,7 @@ function match.setup(m)
 	else
 		s.projectile = "baton"
 		s.kingShot = n.kingShot
-		if n.advantageY and not n.kingShot and not s.kid then s.forwardY = frame.y(side, n.advantageY) end
+		if n.advantageY and not n.kingShot then s.forwardY = frame.y(side, n.advantageY) end
 		s.targets = n.targets
 		s.n, s.of = n.n, n.of
 		s.batonId = "baton" .. n.n
@@ -525,6 +531,8 @@ function match.settleStanding(m, s)
 	local wt = tw.world and tw.world.tune
 	local surf = tw.world and tw.world.surfaces[s.surface or "grass"]
 	local seatDeg = (wt and wt.seatOn > 0 and surf and surf.seat or 0)
+	-- (1.8.0) on the pitch a kubb set down stands plumb (no seat lean: world.seat)
+	if m.ground ~= false and wt and wt.ground > 0 then seatDeg = 0 end
 	local cosKubb = math.cos(math.rad(match.tune.settleDeg + seatDeg))
 	local wake = nil
 	for _, p in ipairs(s.pieces) do
@@ -542,7 +550,10 @@ function match.settleStanding(m, s)
 		end
 	end
 	if not wake then return 0 end
-	local w = world.new { surface = s.surface or "grass", pieces = match.worldPieces(s) }
+	-- m.ground (1.8.0), when a host sets it: the match's pitch (core/ground), seen from the
+	-- side's frame (never saved: the host makes it again from the match's seed)
+	local w = world.new { surface = s.surface or "grass", pieces = match.worldPieces(s), ground = m.ground, scene = m.scene,
+		side = s.side }
 	for _, id in ipairs(wake) do world.wake(w.byId[id]) end
 	-- m.run, when a host sets it, runs the world to rest in its place: the same steps in
 	-- the same order, in slices (session/neighbours, 0.15.1). Never saved (core/save).
@@ -630,13 +641,6 @@ local function batonText(g, token, notes, from)
 	if hasNote(notes, from, "II.B.7") then
 		parts[#parts + 1] = "pushed out: put back"; codes[#codes + 1] = { code = "pushedOut" }
 	end
-	-- the Kid rules (0.15.0): the king knocked down early is stood back up; a helicopter counts
-	if hasNote(notes, from, "king down early; stood back up") then
-		parts[#parts + 1] = "king down early: stood back up"; codes[#codes + 1] = { code = "kingUp" }
-	end
-	if hasNote(notes, from, "helicopter; counted") then
-		parts[#parts + 1] = "helicopter: counted"; codes[#codes + 1] = { code = "helicopterCounts" }
-	end
 	return table.concat(parts, "; "), codes
 end
 
@@ -674,18 +678,15 @@ function match.resolve(m, res, illegal)
 		end
 		local fouled = hasNote(sheetTurn.notes, nn + 1, "II.C.4b")
 		local j = g.judgment
-		local kingUp = hasNote(sheetTurn.notes, nn + 1, "knocked the king down; stood back up")
 		if g.phase == "over" then
 			say("king down: " .. wins(g), "kingKubb")
 		elseif not j then
-			if kingUp then say("king down: stood back up", "kingUp") end
 			-- more kubbs to throw in this round: only where it lies now
 			if fouled then say("own half hit: kubb out", "ownHalfOut")
 			elseif g:liesNow(s.kubb) == "out" then say("kubb out for now", "outForNow")
 			else say("kubb in for now", "inForNow") end
 		else
 			-- the last throw of the round: the judgment
-			if kingUp then say("king down: stood back up", "kingUp") end
 			if fouled then say("own half hit", "ownHalf") end
 			if j.rethrow == 0 and j.punish == 0 and j.rescue == 0 and not fouled then
 				say(j.thrown == 1 and "kubb in" or "all in", "in", j.thrown)
@@ -693,11 +694,7 @@ function match.resolve(m, res, illegal)
 			if j.rethrow > 0 then
 				say(j.rethrow == 1 and "kubb out: rethrown" or (j.rethrow .. " out: rethrown"), "rethrow", j.rethrow)
 			end
-			if j.punish > 0 and g.rules == "kid" then
-				-- the Kid rules: no punishment kubb; the engine stands it at the fair spot
-				say(j.punish == 1 and "out twice: stood at the fair spot" or (j.punish .. " out twice: stood at the fair spot"),
-					"placed", j.punish)
-			elseif j.punish > 0 then
+			if j.punish > 0 then
 				say(j.punish == 1 and "out twice: punishment kubb" or (j.punish .. " punishment kubbs"), "punish", j.punish)
 			end
 			if inkCount("N") > before.N then say("on a kubb: lowered", "lowered") end
@@ -809,18 +806,16 @@ end
 -- partner reads as it played. Since 1.3.0 a person who threw on a player level other
 -- than standard (their lineup entry's `throw`: easy or hard) is listed too, with that
 -- level, so the file says which meter they threw on; a person on standard is not
--- listed, and in a Kid match no person is (every person throws on the Kid meter). The
--- words never meet: a computer's level is beginner, club, pro or kid, a person's easy or
--- hard.
+-- listed. The words never meet: a computer's level is beginner, club or pro, a person's
+-- easy or hard.
 function match.fileLevels(m)
 	local levels = {}
-	local kid = m.game.rules == "kid"
 	for _, side in ipairs { "A", "B" } do
 		for _, p in ipairs(m.game.teams[side].players) do
 			local e = match.member(m, side, p.id)
 			if match.isComputer(m, side, p.id) then
 				levels[#levels + 1] = p.id .. " " .. tw.cpu.levelName { thrower = e }
-			elseif e and e.throw and not kid then
+			elseif e and e.throw then
 				levels[#levels + 1] = p.id .. " " .. e.throw
 			end
 		end
@@ -857,7 +852,7 @@ end
 function match.togoSetup(m, side)
 	local g = m.game
 	local s = { kind = "togo", side = side, pieces = outcome.pieces(g, side), lineY = 0, forwardY = 0,
-		surface = match.surfaceName(g), debris = {}, projectile = "baton", targets = {},
+		surface = match.surfaceName(g), law = tw.scenes.get(m.scene).law, debris = {}, projectile = "baton", targets = {},
 		n = 1, of = 1, batonId = "togo" .. side, togo = true, markerNear = 2 }
 	s.label = fmt("%s  throw to go", match.teamName(side, g))
 	s.thrower = match.togoThrower(m, side)
@@ -882,6 +877,7 @@ function match.setFirst(m, side, how)
 	for _, sd in ipairs { "A", "B" } do
 		for i, p in ipairs(g.teams[sd].players) do ng.teams[sd].players[i].id = p.id end
 	end
+	ng:setObstacles(m.ground and m.ground.obstacles)
 	ng.firstBy = how
 	m.game, m.turn = ng, ng.turn
 	return ng
