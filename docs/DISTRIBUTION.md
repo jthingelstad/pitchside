@@ -8,6 +8,39 @@ Jamie authorized submitting build 73 on 2026-11-26 at 7:34 PM Central with
 automatic release after approval. Uploads, tester groups and App Store submissions
 remain Jamie’s call. [First submission checklist](#submission-checklist)
 
+## 1.1.0 (draft, not uploaded)
+
+Version 1.1.0 on kubb-engine v3.0.5, label `1.1.0 (3.0.5)` (Jamie, 2026-12-12). It
+carries the 1.0.1 crash fix and the anonymous counts, and adds an optional sign-in with a
+Throwing Wood account and a Throwing Wood section. Nothing is uploaded or submitted:
+uploads, tester groups and App Review stay Jamie's call.
+
+**What's New** (draft):
+
+> Sign in with your Throwing Wood account to see the games you played in Throwing
+> Wood. Tap one to open its score sheet, stats and play by play. Throwing Wood games
+> stay in their own section and never count in your real-game stats. Also a fix for a
+> file that could freeze the app.
+
+Before submitting 1.1.0, in App Store Connect:
+
+1. App Privacy: the answers in "App Privacy worksheet" below (Email Address and User ID,
+   linked, App Functionality; Usage Data, not linked, Analytics).
+2. The description's last line, "No sign-in, no ads, no tracking.", becomes "Sign-in is
+   optional. No ads, no tracking."
+3. App Review Information: sign-in is optional and sends a code by email, so there is no
+   fixed demo login. Review notes, added before the current first paragraph's last two
+   sentences are replaced:
+
+   > Sign-in is optional: it only shows the games the person played in our other app,
+   > Kubb: Throwing Wood, with the same account. Everything else works without it.
+   > Scoring never sends a game anywhere.
+
+   If Apple asks for a login, that needs a review account from the api side (a
+   product call for Jamie).
+4. throwingwood.com `/pitchside/` and `/pitchside/privacy/` say what sign-in sends, in
+   the web repo, before the release.
+
 ## 1.0.1 TestFlight
 
 On November 29 at 10:39 PM Central, Apple received 1.0.1 build 89 from
@@ -219,8 +252,7 @@ the PDF preview. All of it works.
 
 ## Data that leaves the device
 
-No game goes to us. Scoring stays on the phone: Pitchside has no account, no server of
-its own, no CloudKit database and no analytics or ad SDK, and the JavaScript the reader
+No game goes to us. Scoring stays on the phone: Pitchside has no server of its own, no CloudKit database and no analytics or ad SDK, and the JavaScript the reader
 runs has no network access. The one request the app makes is anonymous counts of screens
 and actions (docs/ANALYTICS.md, the one list). The Games footer says so: "Games are kept
 on this phone. Each finished game's file, with its team and player names, is also in
@@ -234,6 +266,14 @@ used." (With iCloud Drive off it names On My iPhone › Kubb: Pitchside instead.
   version and a random key made each UTC day and held in memory only. Never a team or
   player name, an event, a place, a score, a note, a photo or a file name; nothing from a
   Debug build, a simulator or a test.
+- **Throwing Wood sign-in** (1.1.0, optional): the email address the person types goes to
+  the Throwing Wood api (`play.throwingwood.com/api/`), which emails a six-digit code;
+  the code goes back to sign in. The api answers with the account (its id, tag, email
+  and profile name) and a session cookie, kept in the Keychain on this device only and
+  sent on account calls alone. Signed in, the app asks for the account's list of games
+  and, when one is tapped, its score sheet. It never sends a game scored here, a name
+  typed here, the roster or a note. Sign out ends the session on the server and deletes
+  the cookie.
 - **Games, notes and the roster** are files under Application Support on the phone.
 - **The iCloud Drive folder** (pull request 15): each finished game's text file is also
   copied to the person's own iCloud Drive, or to On My iPhone with iCloud Drive off. It
@@ -250,8 +290,21 @@ used." (With iCloud Drive off it names On My iPhone › Kubb: Pitchside instead.
 ## App Privacy worksheet
 
 Published 2026-11-26 as **"No, we do not collect data from this app"** ("Data Not
-Collected"). The anonymous counts change that: before the first build with them goes to
-the App Store, the owner changes the answers in App Store Connect to these.
+Collected"). The anonymous counts and, from 1.1.0, the optional sign-in change that:
+before 1.1.0 goes to the App Store, the owner changes the answers in App Store Connect to
+these.
+
+- Data collection: **Yes, we collect data from this app**.
+- **Contact Info: Email Address.** Purpose **App Functionality**. Linked to the user:
+  **Yes** (it is the account's sign-in). Used for tracking: **No**.
+- **Identifiers: User ID.** The Throwing Wood account id and tag. Purpose **App
+  Functionality**. Linked: **Yes**. Tracking: **No**.
+- **Usage Data: Product Interaction.** The anonymous counts, below. Purpose
+  **Analytics**. Linked: **No**. Tracking: **No**.
+
+App Store Connect then shows "Data Linked to You: Contact Info, Identifiers" and "Data
+Not Linked to You: Usage Data". The game list and score sheets come from the account to
+the phone; nothing the person scores here is sent. The counts alone (1.0.1's answers):
 
 - Data collection: **Yes, we collect data from this app**.
 - Type: **Usage Data — Product Interaction** ("app launches, taps, clicks, scrolling
@@ -278,13 +331,14 @@ for a period longer than necessary to service the transmitted request in real ti
 
 None of these three is data we collect. No tracking. [Apple's privacy definitions](https://developer.apple.com/app-store/app-privacy-details/)
 
-Check this again if Pitchside ever adds sign-in, feedback, a server, crash reporting
+Check this again if Pitchside ever sends games to the account, adds feedback, a server, crash reporting
 outside Apple's own, a CloudKit database, or a count that is not on the list.
 
 ### Required reasons
 
-`Pitchside/PrivacyInfo.xcprivacy` says no tracking, one collected type (Product
-Interaction, not linked, no tracking, for Analytics: the anonymous counts) and one
+`Pitchside/PrivacyInfo.xcprivacy` says no tracking, three collected types (Product
+Interaction, not linked, for Analytics: the anonymous counts; from 1.1.0 Email Address
+and User ID, linked, for App Functionality: the sign-in; none for tracking) and one
 required-reason API:
 
 - **File timestamp, `C617.1`.** `GameStore.needsReplay` reads `contentModificationDate`
@@ -300,7 +354,9 @@ There is no UserDefaults or `@AppStorage`, no system boot time, no disk space an
 keyboard list (the counts' daily key is held in memory only). Lua's `os.clock` and `os.time` are not on the list, and the vendored
 musl maths does no file calls. JavaScriptCore is Apple's own. Checked again on 2026-12-02
 with the counts: `AppCounter` reads `Date` and makes a `UUID`, neither on Apple's list,
-and keeps nothing on disk. The required reasons stay as they are. [Apple's required reasons](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype)
+and keeps nothing on disk. The required reasons stay as they are. Checked again on
+2026-12-12 with the sign-in: the Keychain (`SecItem`) and `URLSession` are not on
+Apple's list, and nothing new uses UserDefaults or file timestamps. [Apple's required reasons](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype)
 
 ## Age-rating worksheet
 
@@ -468,7 +524,8 @@ it.
 
 ## The version
 
-`VERSION` is `1.0.1` since 2026-11-28. It was `1.0.0`, named by Jamie on 2026-11-26, as Throwing Wood and its engine
+`VERSION` is `1.1.0` since 2026-12-12 (Jamie), and the app's marketing version with it;
+the label is `1.1.0 (3.0.5)`. It was `1.0.1` from 2026-11-28. It was `1.0.0`, named by Jamie on 2026-11-26, as Throwing Wood and its engine
 shipped. The record's version string was changed from "1.0" to `1.0.0` on 2026-11-26,
 so the build and the page match.
 

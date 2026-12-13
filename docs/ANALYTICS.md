@@ -52,6 +52,11 @@ string.
 | action | `file_imported` | A game file is opened and kept (Open file, or a file sent to Pitchside). |
 | action | `pdf_exported` | Score sheet PDF is made. |
 
+1.1.0 adds no count: signing in to Throwing Wood and its games section are not counted.
+The account calls are their own requests to the Throwing Wood api
+([DISTRIBUTION.md](DISTRIBUTION.md), "Data that leaves the device"), never mixed with the
+counts.
+
 ## Changing the list
 
 Add a member to `CountedScreen` or `CountedAction`, a row here, and its call site. Keep a
