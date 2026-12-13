@@ -104,10 +104,11 @@ func drivingEngine() throws -> Engine {
     }
   }
 
-  /// Every match in the corpus: 29 at 1.5.0; m27 is a record-mode game.
-  @Test func theCorpusHasTwentyNineMatches() { #expect(Corpus.shared.matches.count == 29) }
+  /// Every match in the corpus: 32 at 3.0.5 (29 at 1.5.0, whose two Kid matches went with
+  /// Kid rules in 2.1.1); m27-record-game is a record-mode game.
+  @Test func theCorpusHasThirtyTwoMatches() { #expect(Corpus.shared.matches.count == 32) }
 
-  @Test(arguments: 0..<29) func matchPlaysAsOnTheReference(_ index: Int) throws {
+  @Test(arguments: 0..<32) func matchPlaysAsOnTheReference(_ index: Int) throws {
     let corpus = Corpus.shared
     let want = try #require(corpus.matches.indices.contains(index) ? corpus.matches[index] : nil)
     let engine = try drivingEngine()

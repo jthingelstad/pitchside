@@ -47,6 +47,8 @@
 -- allowed: no name, id, line or other text is refused and nothing disagrees.
 import "core/tw"
 import "core/namegen"
+import "core/typednames"
+import "core/botnames"
 import "core/notation"
 import "core/wind"
 import "core/throwplan"
@@ -101,9 +103,6 @@ local NOTES = set {
 	"king toppled by a thrown kubb",
 	"a kubb hit a field kubb in the thrower's own half (II.C.4b)",
 	"resigned during the inkast",
-	-- the Kid rules (0.15.0, core/rules rules.kid)
-	"a kubb thrown in knocked the king down; stood back up (kid rules)",
-	"a kubb out twice was stood at the fair spot, no punishment kubb (kid rules)",
 }
 local NOTE_PATTERNS = {
 	"^b%d+ illegal throw toppled the king early$",
@@ -114,8 +113,6 @@ local NOTE_PATTERNS = {
 	"^b%d+ toppled %d+ base kubbs early; raised %(II%.B%.4a%)$",
 	"^b%d+ pushed a kubb out without toppling; put back %(II%.B%.7%)$",
 	"^b%d+ pushed %d+ kubbs out without toppling; put back %(II%.B%.7%)$",
-	"^b%d+ knocked the king down early; stood back up %(kid rules%)$",
-	"^b%d+ helicopter; counted %(kid rules%)$",
 }
 local function isNote(v)
 	if NOTES[v] then return true end
@@ -130,12 +127,8 @@ local RULING = set {
 	"base kubb early: raised", "pushed out: put back", "own half hit: kubb out", "kubb out for now",
 	"kubb in for now", "own half hit", "kubb in", "all in", "kubb out: rethrown",
 	"out twice: punishment kubb", "on a kubb: lowered", "rescue",
-	-- the Kid rules (0.15.0)
-	"king down: stood back up", "king down early: stood back up", "helicopter: counted",
-	"out twice: stood at the fair spot",
 }
-local RULING_PATTERNS = { "^%d+ out: rethrown$", "^%d+ punishment kubbs$", "^%d+ rescues$",
-	"^%d+ out twice: stood at the fair spot$" }
+local RULING_PATTERNS = { "^%d+ out: rethrown$", "^%d+ punishment kubbs$", "^%d+ rescues$" }
 local function isDown(v)
 	local inner = v:match("^(.+) down$")
 	if not inner then return false end
@@ -205,27 +198,41 @@ for _, s in ipairs(DEFAULTS) do IS_DEFAULT[s] = true end
 nc.DEFAULTS = DEFAULTS
 function nc.isDefault(s) return type(s) == "string" and IS_DEFAULT[s] == true end
 
--- names.valid's answer: ok (a generated name of the kind), default (the engine's own).
-local function judge(kind, text)
-	if type(text) ~= "string" then return false, false end
-	return namegen.parse(kind, text) ~= nil, nc.isDefault(text)
+-- names.valid's answer: ok (a generated name of the kind), default (the engine's own); and
+-- (3.0) typed: a player's name in the shape core/typednames allows (docs/NAMES.md section
+-- 13), which the api vouched for before the pitch server wrote it. A team's name and a
+-- bot's are generated only. `generated` (3.0) holds a player's name to the generated words
+-- alone, for a bot's seat. `computer` (3.0.3): the name belongs to a computer (a seat, a
+-- computer player, a side the computer plays whole), which may also carry a bot name
+-- ("Club Bot", core/botnames; docs/NAMES.md section 15); `bot` says it does. Nowhere else
+-- does a bot name pass: a person never poses as a bot.
+local function judge(kind, text, generated, computer)
+	if type(text) ~= "string" then return false, false, false, false end
+	local ok, def = namegen.parse(kind, text) ~= nil, nc.isDefault(text)
+	if not (ok or def) and computer and tw.botnames.valid(text) then return true, false, false, true end
+	if ok or def or generated or computer or kind ~= "player" then return ok, def, false, false end
+	local typed = tw.typednames.valid("player", text)
+	return typed, false, typed, false
 end
 nc.judge = judge
 
 -- A name at `from`. A team's name on a side of one player is that player's name (the
 -- pitch's matchOptions, renameStart), so it passes as either: `as` says "player" then.
-local function name(rep, from, text, kind, solo)
-	local ok, def = judge(kind, text)
+local function name(rep, from, text, kind, solo, generated, computer)
+	local ok, def, typed, bot = judge(kind, text, generated, computer)
 	local as = nil
 	if kind == "team" and solo and not (ok or def) then
-		local pok, pdef = judge("player", text)
-		if pok or pdef then ok, def, as = pok, pdef, "player" end
+		local pok, pdef, ptyped, pbot = judge("player", text, nil, computer)
+		if pok or pdef then ok, def, typed, bot, as = pok, pdef, ptyped, pbot, "player" end
 	end
-	rep.names[#rep.names + 1] = { text = textOf(text), from = from, kind = kind, as = as, ok = ok, default = def }
+	rep.names[#rep.names + 1] = { text = textOf(text), from = from, kind = kind, as = as, ok = ok, default = def,
+		typed = typed, bot = bot or nil }
 	if not (ok or def) then
 		refuse(rep, from, text, kind, type(text) == "string" and "not a generated name" or "not text")
 	end
 end
+
+local isComputer -- (below, with the walk)
 
 local function line(rep, from, text, kind, ok)
 	rep.lines[#rep.lines + 1] = { text = textOf(text), from = from, kind = kind, ok = ok }
@@ -278,7 +285,7 @@ RULES[".mem.markerSide"] = side
 RULES[".mem.stanceSide"] = side
 RULES[".mem.stanceKind"] = enum(set { "baton", "kubb" }, "not a projectile")
 RULES[".opts.computer"] = level
-RULES[".opts.rules"] = enum(set { "kid" }, "not a rule set")
+RULES[".opts.rules"] = enum(set {}, "not a rule set") -- (2.1.1: Kid's went with Kid mode)
 RULES[".opts.cpu[]"] = side
 RULES[".opts.first"] = side
 RULES[".opts.opening"] = enum(OPENINGS, "not an opening")
@@ -307,10 +314,13 @@ RULES[".save.game.kubbs.{}.id"] = kubb
 RULES[".save.game.kubbs.{}.inkBy"] = pid
 RULES[".save.game.kubbs.{}.kind"] = enum(set { "base", "field" }, "not a kubb kind")
 RULES[".save.game.kubbs.{}.where"] = enum(WHERE, "not a place")
+-- (1.7.0) a kubb left lying on another piece (II.D.6, core/outcome's restingOn): that piece's
+-- id. The faithful pieces leave kubbs on kubbs often enough that an honest match writes it
+RULES[".save.game.kubbs.{}.pose.onTop"] = piece
 RULES[".save.game.lastTosser"] = pid
 RULES[".save.game.opening"] = enum(OPENINGS, "not an opening")
 RULES[".save.game.phase"] = enum(PHASES, "not a phase")
-RULES[".save.game.rules"] = enum(set { "kid" }, "not a rule set")
+RULES[".save.game.rules"] = enum(set {}, "not a rule set")
 RULES[".save.game.raisePolicy"] = function(v) return raising.policies[v] ~= nil, "not a raising policy" end
 RULES[".save.game.surface"] = enum(SURFACES, "not a surface")
 RULES[".save.game.sheet.turns[].batons[].player"] = pid
@@ -401,7 +411,8 @@ local function walk(rep, v, from, norm, ctx, depth)
 	if t == "string" then
 		local rule = RULES[norm]
 		if type(rule) == "table" and rule.name then
-			name(rep, from, v, rule.name, rule.name == "team" and ctx.solo[rule.part][rule.side])
+			name(rep, from, v, rule.name, rule.name == "team" and ctx.solo[rule.part][rule.side], nil,
+				isComputer(ctx, rule, from))
 		elseif type(rule) == "table" and rule.line then
 			line(rep, from, v, rule.line, lineOk(rule.line, v, ctx))
 		elseif rule then
@@ -438,6 +449,40 @@ end
 
 local function list(v) return type(v) == "table" and not rawequal(v, NULL) and v or {} end
 
+-- Which names of a match belong to a computer (3.0.3), from its options (a snapshot's
+-- opts, or the options a replay's setup makes): a side the computer plays whole (`cpu`,
+-- a list of sides) and a team's computer players (an entry with cpu = true: what the
+-- session throws for; a seat id as a key alone is not believed). { A = { whole, seats =
+-- { [i] = true } }, B = ... }. The save's
+-- players are the options' in the same places (checkSnapshot holds the two copies equal).
+local function computersOf(o)
+	local out = { A = { whole = false, seats = {} }, B = { whole = false, seats = {} } }
+	if type(o) ~= "table" or rawequal(o, NULL) then return out end
+	local c = o.cpu
+	if type(c) == "string" then c = (c == "both") and { "A", "B" } or { c } end
+	for _, s in ipairs(list(c)) do if out[s] then out[s].whole = true end end
+	for _, s in ipairs { "A", "B" } do
+		for i, p in ipairs(list(list(list(o.teams)[s]).players)) do
+			if type(p) == "table" and p.cpu == true then out[s].seats[i] = true end
+		end
+	end
+	return out
+end
+
+-- Does the name a rule holds at `from` belong to a computer? A player's: its side is the
+-- computer's whole or its place a computer player; a team's: its side is the computer's
+-- whole, or a side of one computer player (named after that player).
+isComputer = function(ctx, rule, from)
+	local c = ctx.computers and ctx.computers[rule.side]
+	if not c then return false end
+	if c.whole then return true end
+	if rule.name == "player" then
+		local i = tostring(from):match("%[(%d+)%]%.name$")
+		return i ~= nil and c.seats[tonumber(i) + 1] == true
+	end
+	return ctx.solo[rule.part][rule.side] == true and c.seats[1] == true
+end
+
 -- The ids the engine makes from a teams table's names (rules.new: notation.assignIds),
 -- by side and place, and as a set. A name that is not text makes none.
 local function derive(teams)
@@ -470,10 +515,8 @@ end
 -- match's save, under `from`. Adds to rep; returns the match's player ids.
 local function checkSnapshot(rep, d, from)
 	local session = tw.web.session
-	if type(d) == "string" then
-		local ok, x = pcall(json.decode, d)
-		d = ok and x or nil
-	end
+	local ok, expanded = pcall(tw.web.snapshotTransfer.read, d)
+	d = ok and expanded or nil
 	if type(d) ~= "table" or d.v ~= session.snapshotVersion or type(d.opts) ~= "table"
 		or type(d.save) ~= "table" or type(d.save.game) ~= "table" then
 		refuse(rep, from, nil, "snapshot", "not a snapshot of this version")
@@ -496,6 +539,7 @@ local function checkSnapshot(rep, d, from)
 		pids = pids,
 		solo = { opts = sideCounts(opts.teams), save = sideCounts(gteams) },
 		teams = {},
+		computers = computersOf(opts),
 	}
 	for _, s in ipairs { "A", "B" } do
 		local n = list(gteams[s]).name
@@ -561,7 +605,7 @@ local function checkReplay(rep, r, from)
 		else
 			local _, ps = derive(o.teams)
 			pids = ps
-			local ctx = { pids = ps, solo = { opts = sideCounts(o.teams) }, teams = {} }
+			local ctx = { pids = ps, solo = { opts = sideCounts(o.teams) }, teams = {}, computers = computersOf(o) }
 			walk(rep, o, prefix .. "setup", ".opts", ctx, 0)
 		end
 	end
@@ -573,13 +617,16 @@ local function checkReplay(rep, r, from)
 		local ps = checkSnapshot(rep, r.snap, prefix .. "snap")
 		if next(pids) == nil then pids = ps end
 	end
-	-- the pitch's players at START ({ A = [{ id, name }], B = ... }): the names a lobby,
-	-- a pitch card and a kept match's list show
+	-- the pitch's players at START ({ A = [{ id, name, cpu?, level? }], B = ... }): the names
+	-- a lobby, a pitch card and a kept match's list show. A computer player's (cpu, or a
+	-- seat id) may be a bot name (3.0.3)
 	local players = r.players
 	if type(players) == "table" and not rawequal(players, NULL) then
 		for _, s in ipairs { "A", "B" } do
 			for i, p in ipairs(list(players[s])) do
-				name(rep, prefix .. "players." .. s .. "[" .. (i - 1) .. "].name", list(p).name, "player", false)
+				local e = list(p)
+				name(rep, prefix .. "players." .. s .. "[" .. (i - 1) .. "].name", e.name, "player", false, nil,
+					e.cpu == true or lobby.isSeat(e.id))
 			end
 		end
 	end
@@ -627,14 +674,15 @@ function nc.document(doc, members)
 			end
 		end
 	end
-	-- the computer seats' names (0.17.0, pitch/lobby): player names, in team order
+	-- the computer seats' names (0.17.0, pitch/lobby): player names, in team order; a bot
+	-- name too (3.0.3), though the engine keeps none (the lineup names a seat by its level)
 	local comps = doc.computers
 	if type(comps) == "table" and not rawequal(comps, NULL) then
 		for _, s in ipairs { "A", "B" } do
 			for _, id in ipairs(list(teams[s])) do
 				local r = type(id) == "string" and comps[id] or nil
 				if type(r) == "table" and r.name ~= nil and not rawequal(r.name, NULL) then
-					name(rep, "computers." .. id .. ".name", r.name, "player", false)
+					name(rep, "computers." .. id .. ".name", r.name, "player", false, true, true)
 				end
 			end
 		end
