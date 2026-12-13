@@ -212,10 +212,10 @@ struct StatsTabView: View {
         .padding(.vertical, 6)
         .psBox()
       }
-      Text("Names count only in games scored here. A file opened from elsewhere counts in its own stats.").psHelp()
+      Text("Names count only in games scored here. A file opened from elsewhere counts in its own stats. Throwing Wood games never count here.").psHelp()
       Text("By game").psKick()
-      if model.finished.isEmpty { Text("No games yet.").psHelp() }
-      ForEach(model.finished.prefix(20)) { game in
+      if model.realFinished.isEmpty { Text("No games yet.").psHelp() }
+      ForEach(model.realFinished.prefix(20)) { game in
         NavigationLink(value: Route.stats(game.id)) {
           VStack(alignment: .leading, spacing: 2) {
             Text(resultTitle(game, model.read(game))).font(PSFont.body(16, .bold))
