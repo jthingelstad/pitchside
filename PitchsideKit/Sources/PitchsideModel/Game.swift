@@ -230,6 +230,9 @@ public struct Game: Codable, Sendable, Hashable, Identifiable {
   public var event: String?
   /// Where it was played (`[Location "..."]`), if typed: "Riverside Park, Pitch 4".
   public var location: String?
+  /// The Throwing Wood game this file is the score sheet of ("#K7QM3RXT"), when it was
+  /// fetched from the scorer's Throwing Wood account (1.1.0).
+  public var throwingWoodTag: String?
 
   public init(
     id: UUID = UUID(), created: Date = .now, origin: Origin = .pitchside, status: Status = .setup,
@@ -263,9 +266,29 @@ public struct Game: Codable, Sendable, Hashable, Identifiable {
     }
   }
 
+  /// A game played in Throwing Wood, not on grass: fetched from the account, or a file
+  /// opened from elsewhere whose `Event` is "Throwing Wood" (what the game writes). It
+  /// lives in the Throwing Wood section and never counts in real-game stats or a saved
+  /// name's totals (Jamie, 2026-12-12).
+  public var isThrowingWood: Bool {
+    guard case .file = origin else { return false }
+    return throwingWoodTag != nil || event?.trimmingCharacters(in: .whitespaces) == Self.throwingWoodEvent
+  }
+
+  /// The `Event` header Throwing Wood writes (kubb-engine `core/notation.lua`).
+  public static let throwingWoodEvent = "Throwing Wood"
+
   /// A bundled reference game: read only, and not one of the scorer's own games.
   public var isReference: Bool {
     if case .reference = origin { return true }
     return false
   }
+}
+
+extension Sequence where Element == Game {
+  /// Games played on grass: scored here, opened from a file, or a reference game. What
+  /// Recent games, Stats and a saved name's totals are made of.
+  public var realGames: [Game] { filter { !$0.isThrowingWood } }
+  /// Games played in Throwing Wood (`Game.isThrowingWood`): the Throwing Wood section's.
+  public var throwingWoodGames: [Game] { filter(\.isThrowingWood) }
 }
